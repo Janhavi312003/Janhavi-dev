@@ -1,0 +1,15 @@
+# Approved documentation is maintained by hand and reviewed as exact text.
+docs/
+
+# Static assets and generated output
+public/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Lockfile is managed by pnpm
+pnpm-lock.yaml
+
+# Local cache written by the Impeccable design-review hook (already git-ignored locally)
+.impeccable/

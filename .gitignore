@@ -1,0 +1,169 @@
+# =============================================================================
+# janhavi-portfolio — .gitignore
+#
+# Principle: private by default, published by decision.
+# - Approved docs (docs/), project reference images (public/assets/references/),
+#   source code and public assets stay tracked. No rule below ignores the whole
+#   docs/, public/ or assets/ folders, and images are not ignored in general.
+# - Personal documents, certificates and secrets are ignored. When a specific
+#   file is approved for publishing (e.g. the public résumé or a verified,
+#   web-ready certificate image), un-ignore that exact file with a "!" line in
+#   the "Approved for publishing" section at the end of this file.
+# - Reminder: .gitignore only affects files that are not yet tracked. It never
+#   removes files that are already committed or pushed.
+# =============================================================================
+
+
+# -----------------------------------------------------------------------------
+# 1. Private folders — put anything personal here; never committed
+# -----------------------------------------------------------------------------
+/private/
+/personal/
+/documents/
+# Any folder anywhere whose name ends in ".private" (e.g. notes.private/)
+*.private/
+# Any file marked private by name (e.g. content-notes.private.md)
+*.private.*
+
+
+# -----------------------------------------------------------------------------
+# 2. Personal certificates, educational and identity documents
+# -----------------------------------------------------------------------------
+# Original certificate files. The Certifications destination will show only
+# verified, web-ready images that you approve — un-ignore those individually
+# in the "Approved for publishing" section.
+/public/assets/images/certificates/*
+!/public/assets/images/certificates/.gitkeep
+
+# Document formats (certificates, transcripts, degrees, CVs, letters, forms).
+# Covers documents anywhere in the project; publish a specific one by
+# un-ignoring it at the end of this file.
+*.pdf
+*.doc
+*.docx
+*.odt
+*.rtf
+*.pages
+
+# Identity and education documents by name, in any format
+*passport*
+*aadhaar*
+*aadhar*
+*pan-card*
+*pan_card*
+*id-card*
+*id_card*
+*driving-licen*
+*driving_licen*
+*marksheet*
+*mark-sheet*
+
+
+# -----------------------------------------------------------------------------
+# 3. Résumé / CV
+# -----------------------------------------------------------------------------
+# All résumé/CV documents are private by default (PDF and Word files are also
+# covered by section 2). The approved public résumé is un-ignored explicitly
+# at the end of this file once it is ready.
+/resume/
+/cv/
+resume*.pdf
+cv*.pdf
+*-resume.*
+*-cv.*
+
+
+# -----------------------------------------------------------------------------
+# 4. Environment files, API keys, credentials, tokens and secrets
+# -----------------------------------------------------------------------------
+.env
+.env.*
+# Keep a committed template without real values
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+id_rsa*
+id_ed25519*
+credentials*.json
+secrets*.json
+service-account*.json
+*.secret
+*.secrets
+.npmrc
+.netrc
+
+
+# -----------------------------------------------------------------------------
+# 5. Dependencies
+# -----------------------------------------------------------------------------
+node_modules/
+.pnpm-store/
+
+
+# -----------------------------------------------------------------------------
+# 6. Build output and caches
+# -----------------------------------------------------------------------------
+/dist/
+/dist-ssr/
+/build/
+.vite/
+*.tsbuildinfo
+.eslintcache
+.cache/
+
+
+# -----------------------------------------------------------------------------
+# 7. Test output
+# -----------------------------------------------------------------------------
+/coverage/
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
+
+
+# -----------------------------------------------------------------------------
+# 8. Logs
+# -----------------------------------------------------------------------------
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+
+# -----------------------------------------------------------------------------
+# 9. Local IDE and tool settings
+# -----------------------------------------------------------------------------
+.vscode/*
+# Shared, non-personal editor recommendations may be committed
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*.sublime-workspace
+.claude/settings.local.json
+.vercel
+.netlify
+
+
+# -----------------------------------------------------------------------------
+# 10. Operating-system files
+# -----------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/
+
+
+# -----------------------------------------------------------------------------
+# Approved for publishing — un-ignore specific files only after approval
+# (uncomment and adjust the exact file name)
+# -----------------------------------------------------------------------------
+# !/public/resume/Janhavi-Sonurkar-Resume.pdf
+# !/public/assets/images/certificates/<verified-certificate-name>.webp

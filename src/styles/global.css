@@ -1,0 +1,738 @@
+/*
+ * Phase 1 styles: the HTML layer and non-WebGL fallback. Tokens come from
+ * DESIGN_SYSTEM.md §1 and §5. Visual polish (glass over the 3D scene, motion)
+ * belongs to later phases; this layer must stay legible on its own.
+ */
+
+:root {
+  /* Core palette (DESIGN_SYSTEM §1) */
+  --deep-ocean: #061522;
+  --abyss: #0a2234;
+  --ocean-blue: #103b52;
+  --ocean-teal: #126477;
+  --cyan: #65e8f2;
+  --soft-aqua: #a2f4f2;
+  --white-mist: #eaf7f8;
+  --muted-mist: #9bb8c2;
+  --violet: #9a83ff;
+
+  /* Typefaces (owner choice, D-035): Inter for reading, Space Grotesk for
+     headings, JetBrains Mono for small technical labels. */
+  --font-sans:
+    'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-heading: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius: 0.75rem;
+
+  /* Motion tokens (shared with src/config/motion.ts) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  color: var(--white-mist);
+  background: var(--deep-ocean);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+  background: radial-gradient(120% 90% at 50% 0%, var(--abyss), var(--deep-ocean));
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  margin: 0;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--soft-aqua);
+}
+
+:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+
+/* Headings receive programmatic focus on dialog open; no outline for that. */
+.dialog-title:focus {
+  outline: none;
+}
+
+/* ---------- 3D layer ---------- */
+
+/* Decorative and behind the interface; HTML controls are the hit targets. */
+.scene-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.scene-layer canvas {
+  display: block;
+  /* The environment fades in over the page colour once its first frame is
+     on screen, instead of popping in (INTERACTIONS §2). */
+  transition: opacity 700ms var(--ease-out);
+}
+
+.scene-layer[data-scene-ready='false'] canvas {
+  opacity: 0;
+}
+
+/* The lens (owner, 2026-12-07: "look real, not animated"). A rendered image is
+   perfectly clean; a photographed one is not. Light falls off toward the
+   corners and the deeper water below, and a fine, still grain sits over it.
+   Both are CSS over the canvas, so they cost no extra WebGL pass. */
+.scene-layer::before,
+.scene-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Only over a drawn scene: over the bare page the grain would read as a
+     grey cast (while loading, or without WebGL). Fades in with the canvas. */
+  opacity: 0;
+  transition: opacity 700ms var(--ease-out);
+}
+
+.scene-layer[data-scene-ready='true']::before {
+  opacity: 1;
+}
+
+.scene-layer[data-scene-ready='true']::after {
+  opacity: 0.14;
+}
+
+.scene-layer::before {
+  background:
+    radial-gradient(ellipse 85% 75% at 55% 40%, transparent 50%, rgb(2 10 18 / 0.5) 100%),
+    linear-gradient(180deg, transparent 55%, rgb(2 12 20 / 0.28));
+}
+
+.scene-layer::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  mix-blend-mode: overlay;
+}
+
+/* ---------- Navigation view ---------- */
+
+.navigation-view {
+  /* The stage stays put while real page scroll drives the opening. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  gap: var(--space-8);
+  align-content: start;
+  min-height: 100svh;
+  padding: var(--space-6) clamp(var(--space-4), 6vw, 6rem);
+}
+
+/* Wide layout (homeLayout 'wide'): the identity card on the left, the sphere
+   and network to its right. The breakpoint matches homeLayout(). */
+@media (min-width: 48rem) and (min-aspect-ratio: 9/10) {
+  .navigation-view {
+    grid-template-columns: minmax(18rem, 28rem) 1fr;
+    align-content: center;
+    align-items: center;
+    padding-block: var(--space-8);
+  }
+}
+
+@media (min-width: 48rem) and (max-width: 74.99rem) and (min-aspect-ratio: 9/10) {
+  .navigation-view {
+    grid-template-columns: minmax(18rem, 22rem) 1fr;
+  }
+}
+
+.identity-card {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 28rem;
+}
+
+/* Narrow layout: a compact card at the top leaves room for the sphere and
+   network below. Same copy, tighter type. */
+@media (max-width: 47.99rem), (max-aspect-ratio: 9/10) {
+  .identity-card {
+    gap: var(--space-2);
+  }
+
+  .identity-card h1 {
+    font-size: 1.75rem;
+  }
+
+  .identity-card .identity-role {
+    font-size: 1rem;
+  }
+
+  .identity-focus,
+  .identity-intro {
+    font-size: 0.9375rem;
+  }
+
+  .identity-actions {
+    margin-top: var(--space-2);
+  }
+}
+
+/* Sequenced opening (INTERACTIONS §2): the card is in the HTML and
+   focusable from the first render; only its entrance is sequenced. One
+   animation serves both paths, so the card never fades in twice:
+   - by default it starts at the maximum wait (--opening-max-wait, from
+     OPENING.maxWaitMs). Opacity and transform animations are run by the
+     browser's animation clock, not a script timer, so a busy main thread
+     cannot hold the card hidden;
+   - when the scene is ready sooner, IdentityCard moves the same animation
+     forward so it starts shortly after the scene appears;
+   - focus finishes it immediately.
+   Deep links and reduced motion skip it ('skipped'). */
+.navigation-view:is([data-opening='pending'], [data-opening='revealed']) .identity-card {
+  animation: identity-enter 600ms var(--ease-out) var(--opening-max-wait, 1200ms) both;
+}
+
+@keyframes identity-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+/* The scroll prompt is the opening's last step: it enters after the card. */
+.navigation-view:is([data-opening='pending'], [data-opening='revealed']) .scroll-prompt {
+  animation: prompt-enter 500ms var(--ease-out) calc(var(--opening-max-wait, 1200ms) + 450ms) both;
+}
+
+@keyframes prompt-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+.scroll-prompt {
+  position: fixed;
+  bottom: var(--space-4);
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  color: var(--muted-mist);
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  pointer-events: none;
+  transition: opacity 300ms var(--ease-out);
+}
+
+.scroll-prompt::after {
+  content: '';
+  width: 1px;
+  height: 1.75rem;
+  background: linear-gradient(var(--soft-aqua), transparent);
+  opacity: 0.6;
+}
+
+.navigation-view[data-scrolled='true'] .scroll-prompt {
+  opacity: 0;
+}
+
+.identity-card h1 {
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.identity-role {
+  font-size: 1.125rem;
+}
+
+.identity-focus,
+.identity-intro {
+  color: var(--muted-mist);
+}
+
+.identity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.destination-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* ---------- Navigation nodes (DESIGN_SYSTEM §4) ---------- */
+
+/* A node control is its orb plus a label, not a flat menu button. With the
+   3D scene the orb is drawn by the scene and this control is its hit target;
+   without WebGL the orb is drawn here. */
+.node-control {
+  display: inline-grid;
+  justify-items: center;
+  gap: var(--space-1);
+  min-width: 2.75rem;
+  padding: 0 var(--space-2) var(--space-1);
+  border-radius: var(--radius);
+  color: var(--white-mist);
+  font-size: 0.875rem;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.node-orb {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+/* Orb and icon share one grid cell, so the icon sits centred in the orb. */
+.node-orb::before,
+.node-icon {
+  grid-area: 1 / 1;
+}
+
+.node-orb::before {
+  content: '';
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 40% 35%,
+    color-mix(in srgb, var(--soft-aqua) 45%, transparent),
+    color-mix(in srgb, var(--ocean-teal) 60%, transparent) 70%
+  );
+  border: 1px solid color-mix(in srgb, var(--cyan) 55%, transparent);
+  box-shadow: 0 0 0.75rem color-mix(in srgb, var(--cyan) 35%, transparent);
+}
+
+/* Restrained, readable icon inside the orb (DESIGN_SYSTEM §4). */
+.node-icon {
+  color: var(--white-mist);
+  filter: drop-shadow(0 0 0.25rem color-mix(in srgb, var(--deep-ocean) 90%, transparent));
+  transition: color 160ms ease;
+}
+
+.node-control[aria-current='page'] .node-icon {
+  color: var(--soft-aqua);
+}
+
+/* Home has no 3D object: a small ring marks its place in the network. */
+.node-home .node-orb::before {
+  width: 0.75rem;
+  height: 0.75rem;
+  background: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--cyan) 75%, transparent);
+  box-shadow: none;
+}
+
+.node-label {
+  text-shadow: 0 0 0.5rem color-mix(in srgb, var(--deep-ocean) 90%, transparent);
+  transition: color 160ms ease;
+}
+
+.node-control[aria-current='page'] .node-label {
+  color: var(--soft-aqua);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .node-control:hover .node-label,
+  .node-control:hover .node-icon {
+    color: var(--soft-aqua);
+  }
+}
+
+.destination-nav[data-mode='spatial'] {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.destination-nav[data-mode='spatial'] ul {
+  display: block;
+}
+
+.destination-nav[data-mode='spatial'] li {
+  position: absolute;
+  left: var(--node-x);
+  top: var(--node-y);
+  /* The orb's centre sits on the node; the label hangs below it. */
+  translate: -50% -1.375rem;
+  pointer-events: auto;
+  transition: opacity 420ms var(--ease-out);
+}
+
+/* In the scene the orb is 3D; the control keeps its hit area. */
+.destination-nav[data-mode='spatial'] .node-control:not(.node-home) .node-orb::before {
+  visibility: hidden;
+}
+
+/* Not yet revealed during the opening: still in the HTML and focusable;
+   focusing it reveals it (INTERACTIONS §2). */
+.destination-nav[data-mode='spatial'] li[data-revealed='false'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- Controls ---------- */
+
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--cyan) 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ocean-blue) 55%, transparent);
+  color: var(--white-mist);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease-out,
+    background-color 160ms ease-out;
+}
+
+.control:hover {
+  border-color: var(--cyan);
+  background: color-mix(in srgb, var(--ocean-teal) 55%, transparent);
+}
+
+.control-primary {
+  border-color: var(--cyan);
+}
+
+/* ---------- Dialogs ---------- */
+
+dialog {
+  width: min(44rem, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100svh - 2 * var(--space-4));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-6);
+  border: 1px solid color-mix(in srgb, var(--cyan) 30%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--abyss) 92%, transparent);
+  color: var(--white-mist);
+}
+
+/* Destination panels appear as the camera arrives (ARCHITECTURE §7): the
+   dialog is open and focused at once; only its appearance is timed.
+   'travel': after the camera's approach; 'fade' (reduced motion, low
+   profile): after the scene's short fade; 'none' (deep link): at once. */
+.destination-dialog.arrival-travel,
+.destination-dialog.arrival-travel::backdrop {
+  animation: panel-arrive 420ms var(--ease-out) var(--panel-delay, 650ms) both;
+}
+
+.destination-dialog.arrival-fade,
+.destination-dialog.arrival-fade::backdrop {
+  animation: panel-arrive 200ms var(--ease-out) var(--fade-delay, 140ms) both;
+}
+
+@keyframes panel-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+dialog::backdrop {
+  background: color-mix(in srgb, var(--deep-ocean) 70%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+/* Away at a destination, the navigation view's HTML (identity card, node
+   controls) fades out: it is inert behind the modal, and its controls are
+   anchored to the home view, not to where the camera now is. It returns
+   with the camera. */
+.navigation-view > *,
+.destination-nav[data-mode='spatial'] {
+  transition: opacity 300ms var(--ease-out);
+}
+
+.navigation-view[data-away='true'] > *,
+.navigation-view[data-away='true'] .destination-nav[data-mode='spatial'] {
+  opacity: 0;
+}
+
+/* ---------- Destination panels (Phase 6; DESIGN_SYSTEM §5) ----------
+   Dark translucent glass, blur behind the panel only, a restrained cyan
+   edge and subtle depth. The panel docks to the side (a bottom sheet on
+   narrow screens) and the backdrop only shades the panel's side, so the
+   destination the camera arrives at stays visible. Footprint mirrored in
+   homeLayout.ts (PANEL), which frames the destination beside it. */
+.destination-dialog {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(30rem, calc(100vw - 3rem));
+  max-width: none;
+  max-height: calc(100svh - 3rem);
+  margin: auto 0 auto 1.5rem;
+  border-color: color-mix(in srgb, var(--cyan) 28%, transparent);
+  background: color-mix(in srgb, var(--abyss) 84%, transparent);
+  backdrop-filter: blur(16px) saturate(115%);
+  box-shadow:
+    0 1.5rem 3rem rgb(0 0 0 / 35%),
+    inset 0 1px 0 color-mix(in srgb, var(--soft-aqua) 12%, transparent);
+}
+
+.destination-dialog::backdrop {
+  /* Shade only the panel's side; the destination stays clear. */
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--deep-ocean) 55%, transparent) 0%,
+    color-mix(in srgb, var(--deep-ocean) 20%, transparent) 40%,
+    transparent 62%
+  );
+  backdrop-filter: none;
+}
+
+@media (max-width: 47.99rem), (max-aspect-ratio: 9/10) {
+  .destination-dialog {
+    inset: auto 0 0 0;
+    width: 100%;
+    max-height: 60svh;
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+    padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+  }
+
+  .destination-dialog::backdrop {
+    background: linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--deep-ocean) 55%, transparent) 0%,
+      color-mix(in srgb, var(--deep-ocean) 15%, transparent) 60%,
+      transparent 75%
+    );
+  }
+}
+
+/* Detail cards inside a destination stay compact and centred, with a light
+   backdrop: the destination panel and scene remain visible around them. */
+.card-dialog::backdrop {
+  background: color-mix(in srgb, var(--deep-ocean) 45%, transparent);
+  backdrop-filter: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Contact (INTERACTIONS §11) */
+.contact-options {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.contact-option {
+  display: grid;
+  gap: var(--space-1);
+  min-height: 2.75rem;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--cyan) 30%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--ocean-blue) 35%, transparent);
+  color: var(--white-mist);
+  text-decoration: none;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.contact-destination {
+  color: var(--muted-mist);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .contact-option:hover {
+    border-color: var(--cyan);
+    background: color-mix(in srgb, var(--ocean-teal) 40%, transparent);
+  }
+}
+
+dialog > * + * {
+  margin-top: var(--space-4);
+}
+
+.dialog-title {
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+
+.dialog-controls {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.card-dialog {
+  width: min(28rem, calc(100vw - 2 * var(--space-4)));
+}
+
+h3 {
+  font-size: 1rem;
+  color: var(--muted-mist);
+  margin-bottom: var(--space-2);
+}
+
+/* Skills */
+.skill-groups {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.technologies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-left: var(--space-4);
+  border-left: 1px solid color-mix(in srgb, var(--cyan) 25%, transparent);
+}
+
+/* Technologies are secondary to their group. */
+.technologies .control {
+  min-height: 2.5rem;
+  padding-inline: var(--space-3);
+  font-size: 0.9375rem;
+  border-color: color-mix(in srgb, var(--soft-aqua) 22%, transparent);
+  background: transparent;
+}
+
+.technologies[hidden] {
+  display: none;
+}
+
+/* Experience */
+.timeline-markers {
+  display: flex;
+  gap: var(--space-3);
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+}
+
+.timeline-markers > li {
+  flex: 0 0 auto;
+}
+
+.timeline-marker {
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 13rem;
+  border-radius: var(--radius);
+  text-align: left;
+}
+
+.timeline-marker[aria-expanded='true'] {
+  border-color: var(--cyan);
+}
+
+.marker-meta {
+  font-size: 0.875rem;
+  color: var(--muted-mist);
+}
+
+.experience-card:not([hidden]) {
+  margin-top: var(--space-4);
+}
+
+.experience-card ul {
+  display: grid;
+  gap: var(--space-2);
+  list-style: disc;
+  padding-left: var(--space-6);
+}
+
+.community {
+  font-size: 0.9375rem;
+  color: var(--muted-mist);
+}
+
+.community li {
+  display: grid;
+}
+
+.event-name {
+  color: var(--white-mist);
+}
+
+/* Projects */
+.project-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.project-preview {
+  margin-top: var(--space-1);
+  font-size: 0.875rem;
+  color: var(--muted-mist);
+  display: none;
+}
+
+@media (hover: hover) {
+  .project-item:hover .project-preview {
+    display: block;
+  }
+}
+
+.project-item:focus-within .project-preview {
+  display: block;
+}
+
+.project-showcase ul {
+  display: grid;
+  gap: var(--space-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

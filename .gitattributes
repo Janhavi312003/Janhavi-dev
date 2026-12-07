@@ -1,0 +1,16 @@
+# Keep text files as LF in the repository and working tree, so Prettier's
+# LF line endings stay consistent on every machine.
+* text=auto eol=lf
+
+# Binary files: never normalise line endings.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.avif binary
+*.gif binary
+*.ico binary
+*.glb binary
+*.ktx2 binary
+*.woff2 binary
+*.pdf binary

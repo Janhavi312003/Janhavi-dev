@@ -1,0 +1,2677 @@
+/*
+ * Prototype P1: the journey's HTML layer. Palette tokens come from
+ * global.css. The page itself never scrolls: wheel, touch and keys move the
+ * camera instead (D-024).
+ */
+
+html:has(.abyss),
+body:has(.abyss) {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.abyss {
+  --mist-soft: #c4dbe1;
+  --line: rgb(162 244 242 / 0.16);
+  --line-strong: rgb(101 232 242 / 0.7);
+  --nav-width: min(46rem, calc(100vw - 3rem));
+  --edge: max(1.5rem, 6vw);
+
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.abyss ::selection {
+  background: rgb(101 232 242 / 0.32);
+  color: var(--white-mist);
+}
+
+/* A reading scrim on the text side, so panels stay legible over the scene. */
+.abyss::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(62vw, 54rem);
+  background: linear-gradient(
+    90deg,
+    rgb(6 21 34 / 0.78) 0%,
+    rgb(6 21 34 / 0.5) 45%,
+    rgb(6 21 34 / 0) 100%
+  );
+  /* Fades where the place is framed in the centre (Skills; set per frame). */
+  opacity: var(--scrim, 1);
+}
+
+.abyss a,
+.abyss button,
+.abyss-panel {
+  pointer-events: auto;
+}
+
+.abyss-skip {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 3;
+  padding: 0.625rem 1rem;
+  border-radius: 999px;
+  background: var(--soft-aqua);
+  color: var(--deep-ocean);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-160%);
+}
+
+.abyss-skip:focus-visible {
+  transform: none;
+}
+
+/* Cursor and touch trail (PointerMotes.tsx): above the scene, under the text. */
+.abyss-pointer-motes {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ---------- Progress navigation ---------- */
+
+.abyss-top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  padding-top: clamp(0.75rem, 2.2vh, 1.5rem);
+  background: linear-gradient(180deg, rgb(6 21 34 / 0.55), rgb(6 21 34 / 0));
+}
+
+.abyss-nav {
+  position: relative;
+  width: var(--nav-width);
+}
+
+.abyss-nav ol {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+
+/* The line runs between the first and last node centres. */
+.abyss-track {
+  position: absolute;
+  top: 1.375rem;
+  left: calc(100% / 12);
+  right: calc(100% / 12);
+  height: 1px;
+  background: var(--line);
+}
+
+.abyss-track-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(101 232 242 / 0.2), var(--line-strong));
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+/* Sparks: tiny lights that travel the line from the first stop to the last,
+   each at its own pace (owner, after the reference; D-042). Each spark sits at
+   the right end of a full-width carrier, and the carrier slides across, so
+   only transform and opacity animate. */
+.abyss-sparks {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.abyss-spark {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  animation: abyss-spark 6.5s linear infinite;
+}
+
+.abyss-spark::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 3px;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 50%;
+  background: var(--white-mist);
+  box-shadow: 0 0 6px 1px rgb(101 232 242 / 0.85);
+}
+
+.abyss-spark:nth-child(2) {
+  animation-duration: 8.5s;
+  animation-delay: -2.4s;
+}
+
+.abyss-spark:nth-child(3) {
+  animation-duration: 5.5s;
+  animation-delay: -4.1s;
+}
+
+.abyss-spark:nth-child(3)::after {
+  width: 2px;
+  height: 2px;
+  margin-top: -1px;
+}
+
+.abyss-spark:nth-child(4) {
+  animation-duration: 10s;
+  animation-delay: -6.8s;
+}
+
+.abyss-spark:nth-child(5) {
+  animation-duration: 7.2s;
+  animation-delay: -1.2s;
+}
+
+.abyss-spark:nth-child(5)::after {
+  width: 2px;
+  height: 2px;
+  margin-top: -1px;
+}
+
+@keyframes abyss-spark {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+
+  8%,
+  88% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+}
+
+.abyss-top[data-hidden='true']:not(:focus-within) .abyss-spark {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .abyss-sparks {
+    display: none;
+  }
+}
+
+/* The bead is the camera: it moves exactly as far along the line as the
+   camera has travelled along its path. */
+.abyss-bead-rail {
+  position: absolute;
+  inset: 0;
+}
+
+.abyss-bead {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border-radius: 50%;
+  background: var(--white-mist);
+  box-shadow:
+    0 0 0 0.25rem rgb(101 232 242 / 0.14),
+    0 0 0.875rem rgb(101 232 242 / 0.6);
+  transform: translate(-50%, -50%);
+}
+
+.abyss-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  min-height: 2.75rem;
+  padding-bottom: 0.375rem;
+  border-radius: 0.625rem;
+  color: var(--muted-mist);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.abyss-node:focus-visible {
+  outline-offset: 0;
+}
+
+.abyss-node-dot {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.abyss-node-dot::before {
+  content: '';
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border: 1px solid rgb(162 244 242 / 0.55);
+  border-radius: 50%;
+  background: var(--deep-ocean);
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out);
+}
+
+.abyss-node-label {
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transition: color 160ms var(--ease-out);
+}
+
+.abyss-node[aria-current='page'] {
+  color: var(--white-mist);
+}
+
+.abyss-node[aria-current='page'] .abyss-node-dot::before {
+  border-color: var(--cyan);
+  background: var(--cyan);
+  transform: scale(1.35);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-node:hover {
+    color: var(--white-mist);
+  }
+
+  .abyss-node:hover .abyss-node-dot::before {
+    border-color: var(--cyan);
+    transform: scale(1.35);
+  }
+}
+
+.abyss-node:active .abyss-node-dot::before {
+  transform: scale(0.85);
+}
+
+/* ---------- Destination panels ---------- */
+
+.abyss-panels {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--edge);
+  display: grid;
+  align-items: center;
+  width: min(31rem, 40vw);
+  padding-block: 6.25rem 3rem;
+  outline: none;
+}
+
+.abyss-panel {
+  grid-area: 1 / 1;
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(162 244 242 / 0.25) transparent;
+  will-change: opacity;
+}
+
+.abyss-heading {
+  font-size: clamp(2rem, 3.2vw, 3rem);
+  font-weight: 650;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  color: var(--white-mist);
+}
+
+h1.abyss-heading {
+  font-size: clamp(2.5rem, 4.6vw, 4.25rem);
+  letter-spacing: -0.03em;
+}
+
+.abyss-lede {
+  margin-top: 1rem;
+  max-width: 36ch;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--mist-soft);
+  text-wrap: pretty;
+}
+
+.abyss-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.abyss-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border: 1px solid rgb(162 244 242 / 0.35);
+  border-radius: 999px;
+  color: var(--white-mist);
+  font-size: 0.9375rem;
+  font-weight: 550;
+  text-decoration: none;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out);
+}
+
+.abyss-button-primary {
+  border-color: transparent;
+  background: var(--soft-aqua);
+  color: var(--deep-ocean);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-button:hover {
+    border-color: var(--cyan);
+    background: rgb(101 232 242 / 0.08);
+  }
+
+  .abyss-button-primary:hover {
+    border-color: transparent;
+    background: var(--white-mist);
+  }
+}
+
+.abyss-button:active {
+  transform: scale(0.97);
+}
+
+.abyss-button-arrow {
+  margin-left: 0.5rem;
+  margin-right: -0.25rem;
+  transition: transform 200ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-button:hover .abyss-button-arrow-down {
+    transform: translateY(2px);
+  }
+
+  .abyss-button:hover .abyss-button-arrow-up-right {
+    transform: translate(2px, -2px);
+  }
+}
+
+.abyss-items {
+  margin-top: 1.5rem;
+}
+
+.abyss-items li {
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.abyss-items li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.abyss-item-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--white-mist);
+}
+
+.abyss-item-meta {
+  margin-top: 0.125rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-mist);
+}
+
+.abyss-item-text {
+  margin-top: 0.25rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--mist-soft);
+}
+
+.abyss-item-group {
+  margin-bottom: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--soft-aqua);
+}
+
+.abyss-items li[data-group]:not(:first-child) {
+  margin-top: 1.25rem;
+}
+
+.abyss-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-top: 0.375rem;
+}
+
+.abyss-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  font-size: 0.875rem;
+  font-weight: 550;
+  color: var(--soft-aqua);
+  text-decoration: underline;
+  text-decoration-color: rgb(162 244 242 / 0.35);
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+  transition:
+    text-decoration-color 160ms var(--ease-out),
+    color 160ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-link:hover {
+    color: var(--white-mist);
+    text-decoration-color: currentColor;
+  }
+}
+
+/* ---------- Experience deck ---------- */
+
+/* Every card shares one grid cell, so the stack is as tall as its tallest
+   card. The cards behind rise and shrink from the top edge, so only their
+   title line shows above the card in front. */
+.abyss-deck {
+  margin-top: 1rem;
+}
+
+/* Achievements as credential badges (owner, 2026-12-07; D-046): three glass
+   tiles, each with an original emblem in a hexagon, a light-catching top
+   edge, and the Contact tiles' band of light on hover. */
+.abyss-feats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin-top: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.abyss-feat {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.3125rem;
+  padding: 0.75rem 0.875rem 0.875rem;
+  overflow: hidden;
+  border: 1px solid rgb(101 232 242 / 0.16);
+  border-radius: 0.75rem;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgb(101 232 242 / 0.1), transparent 60%),
+    linear-gradient(180deg, rgb(14 46 66 / 0.55), rgb(6 21 34 / 0.55));
+  box-shadow: 0 0.75rem 1.5rem rgb(2 10 18 / 0.25);
+  transition:
+    transform 200ms var(--ease-out),
+    border-color 200ms ease;
+}
+
+/* Light along the top edge. */
+.abyss-feat::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(162 244 242 / 0.7), transparent);
+  opacity: 0.6;
+}
+
+/* A band of light that crosses the badge once on hover. */
+.abyss-feat::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgb(162 244 242 / 0.12) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+
+.abyss-feat-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+/* Narrow badges (phones): the emblem sits above the label. */
+.abyss-feat {
+  container-type: inline-size;
+}
+
+@container (max-width: 9.5rem) {
+  .abyss-feat-top {
+    flex-direction: column-reverse;
+    gap: 0.375rem;
+  }
+
+  .abyss-feat-label {
+    padding-top: 0;
+  }
+}
+
+.abyss-feat-label {
+  padding-top: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--signal, var(--cyan));
+}
+
+.abyss-feat-emblem {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: none;
+  stroke: var(--cyan);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: filter 200ms ease;
+}
+
+.abyss-feat-hex {
+  fill: rgb(101 232 242 / 0.08);
+  stroke-width: 1;
+  stroke-opacity: 0.55;
+}
+
+.abyss-feat-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  justify-self: start;
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--white-mist);
+  text-decoration: none;
+}
+
+/* The whole badge is the link's target. */
+a.abyss-feat-title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+a.abyss-feat-title:focus-visible {
+  outline: none;
+}
+
+a.abyss-feat-title:focus-visible::after {
+  outline: 2px solid var(--cyan);
+  outline-offset: -2px;
+}
+
+.abyss-feat-arrow {
+  width: 0.875rem;
+  height: 0.875rem;
+  fill: none;
+  stroke: var(--muted-mist);
+  stroke-width: 1.8;
+  transition:
+    transform 200ms var(--ease-out),
+    stroke 200ms ease;
+}
+
+.abyss-feat-meta {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--muted-mist);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-feat:hover {
+    transform: translateY(-2px);
+    border-color: rgb(101 232 242 / 0.38);
+  }
+
+  .abyss-feat:hover::after {
+    transform: translateX(100%);
+    transition: transform 700ms var(--ease-out);
+  }
+
+  .abyss-feat:hover .abyss-feat-emblem {
+    filter: drop-shadow(0 0 0.375rem rgb(101 232 242 / 0.6));
+  }
+
+  .abyss-feat:hover .abyss-feat-arrow {
+    stroke: var(--cyan);
+    transform: translate(2px, -2px);
+  }
+}
+
+.abyss-feat[data-link]:active {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .abyss-feat,
+  .abyss-feat::after {
+    transition: none;
+  }
+}
+
+.abyss-panel[data-panel='experience'] .abyss-lede {
+  max-width: 46ch;
+}
+
+.abyss-deck-stack {
+  --step: 1.875rem;
+
+  display: grid;
+  padding-top: calc(var(--step) * (var(--count) - 1));
+}
+
+.abyss-deck-card {
+  position: relative;
+  grid-area: 1 / 1;
+  padding: 0.75rem 1.125rem 1rem;
+  border: 1px solid rgb(162 244 242 / 0.22);
+  border-radius: 0.875rem;
+  /* Solid, so the cards behind never show through the one in front. */
+  background: linear-gradient(180deg, rgb(13 46 64), rgb(7 25 39));
+  box-shadow:
+    inset 0 1px 0 rgb(162 244 242 / 0.14),
+    0 1.5rem 2.5rem -1.5rem rgb(0 0 0 / 0.7);
+  transform-origin: 50% 0;
+  transform: translateY(calc(var(--depth) * var(--step) * -1)) scale(calc(1 - var(--depth) * 0.05));
+  transition:
+    transform 450ms var(--ease-out),
+    border-color 200ms var(--ease-out);
+}
+
+.abyss-deck-card[data-depth='0'] {
+  border-color: rgb(101 232 242 / 0.4);
+}
+
+.abyss-deck-card:not([data-depth='0']) article {
+  opacity: 0.55;
+}
+
+.abyss-deck-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--white-mist);
+}
+
+.abyss-deck-meta {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--soft-aqua);
+}
+
+.abyss-deck-meta span {
+  color: var(--muted-mist);
+}
+
+.abyss-deck-points {
+  display: grid;
+  gap: 0.375rem;
+  margin-top: 0.625rem;
+}
+
+.abyss-deck-points li {
+  position: relative;
+  padding-left: 1rem;
+  font-size: 0.9063rem;
+  line-height: 1.5;
+  color: var(--mist-soft);
+}
+
+.abyss-deck-points li::before {
+  content: '';
+  position: absolute;
+  top: 0.68em;
+  left: 0.125rem;
+  width: 0.3rem;
+  height: 0.3rem;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 0.4rem rgb(101 232 242 / 0.7);
+}
+
+/* The visible strip of a card behind is a click target for bringing it forward. */
+.abyss-deck-peek {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-deck-card:not([data-depth='0']):hover {
+    border-color: rgb(101 232 242 / 0.5);
+    transform: translateY(calc(var(--depth) * var(--step) * -1 - 0.25rem))
+      scale(calc(1 - var(--depth) * 0.05));
+  }
+}
+
+.abyss-deck-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.abyss-deck-step {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid rgb(162 244 242 / 0.3);
+  border-radius: 50%;
+  background: rgb(6 21 34 / 0.4);
+  color: var(--white-mist);
+  cursor: pointer;
+  transition:
+    transform 160ms var(--ease-out),
+    border-color 160ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-deck-step:hover {
+    border-color: var(--cyan);
+  }
+}
+
+.abyss-deck-step:active {
+  transform: scale(0.95);
+}
+
+.abyss-deck-count {
+  min-width: 3ch;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--muted-mist);
+}
+
+.abyss-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+
+.abyss-tags li {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.625rem;
+  padding: 0 0.5rem;
+  border: 1px solid rgb(162 244 242 / 0.16);
+  border-radius: 0.375rem;
+  background: rgb(6 21 34 / 0.45);
+  font-size: 0.75rem;
+  color: var(--mist-soft);
+}
+
+.abyss-tags li:has(> .abyss-tags-more) {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* "+N more", "What I did", "Details": quiet text buttons that open the next layer. */
+.abyss-tags-more,
+.abyss-more-toggle,
+.abyss-more > summary,
+.abyss-group-collapsible > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 550;
+  color: var(--soft-aqua);
+  cursor: pointer;
+  list-style: none;
+}
+
+.abyss-more > summary::-webkit-details-marker,
+.abyss-group-collapsible > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A small chevron that turns when the layer opens. */
+.abyss-more-toggle::after,
+.abyss-more > summary::after,
+.abyss-group-collapsible > summary::after {
+  content: '';
+  width: 0.375rem;
+  height: 0.375rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-0.1rem) rotate(45deg);
+  transition: transform 200ms var(--ease-out);
+}
+
+.abyss-more-toggle[aria-expanded='true']::after,
+.abyss-more[open] > summary::after,
+.abyss-group-collapsible[open] > summary::after {
+  transform: translateY(0.1rem) rotate(-135deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-tags-more:hover,
+  .abyss-more-toggle:hover,
+  .abyss-more > summary:hover,
+  .abyss-group-collapsible > summary:hover {
+    color: var(--white-mist);
+  }
+}
+
+.abyss-more-toggle {
+  margin-top: 0.375rem;
+}
+
+.abyss-group + .abyss-group {
+  margin-top: 1.25rem;
+}
+
+.abyss-group .abyss-items {
+  margin-top: 0;
+}
+
+.abyss-groups {
+  margin-top: 1.5rem;
+}
+
+.abyss-group-collapsible > summary {
+  min-height: 2.25rem;
+}
+
+.abyss-count {
+  color: var(--muted-mist);
+}
+
+/* ---------- Skills orbit in 3D (owner, 2026-12-07, after a reference's pattern; D-046) ----------
+   The ring lies on a floor tilted 70deg away from the visitor and is seen in
+   real perspective, so modules shrink, dim and pass behind the core at the
+   back. The plane spins and every face counter-spins on the same clock (both
+   compositor animations), so the faces always look at the visitor. The tilt
+   is written into both keyframes and the static transforms: keep them equal. */
+
+/* Centred stops (Skills, Projects): the heading sits centred under the
+   navigation and the place fills the middle of the screen. */
+.abyss-panel[data-centred] > [data-drift]:first-child {
+  position: absolute;
+  top: 5.5rem;
+  left: calc(var(--edge) * -1);
+  width: 100vw;
+  text-align: center;
+  pointer-events: none;
+}
+
+.abyss-orbit {
+  --r: min(30vw, 55vh, 30rem);
+  --period: 80s;
+
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--edge) * -1);
+  width: 100vw;
+  display: grid;
+  place-items: center;
+  padding-block: 9rem 1.5rem;
+  pointer-events: none;
+}
+
+.abyss-orbit-stage,
+.abyss-readout {
+  grid-area: 1 / 1;
+}
+
+.abyss-orbit-stage {
+  position: relative;
+  width: calc(var(--r) * 2);
+  /* The front of the ring is nearer and its labels hang below it, so the
+     ring's centre sits above the middle of the stage. */
+  height: calc(var(--r) + 1rem);
+  perspective: 1600px;
+}
+
+.abyss-orbit-plane {
+  position: absolute;
+  top: 36%;
+  left: 50%;
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
+  margin: calc(var(--r) * -1) 0 0 calc(var(--r) * -1);
+  transform-style: preserve-3d;
+  transform: rotateX(70deg);
+  animation: abyss-orbit-plane var(--period) linear infinite;
+}
+
+@keyframes abyss-orbit-plane {
+  from {
+    transform: rotateX(70deg) rotateZ(0deg);
+  }
+
+  to {
+    transform: rotateX(70deg) rotateZ(360deg);
+  }
+}
+
+.abyss-orbit-ring {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(101 232 242 / 0.3);
+  border-radius: 50%;
+}
+
+/* Degree ticks just outside the track: they show the floor turning. */
+.abyss-orbit-ring-ticks {
+  inset: calc(var(--r) * -0.1);
+  border: 0;
+  background: repeating-conic-gradient(rgb(162 244 242 / 0.42) 0 0.35deg, transparent 0.35deg 5deg);
+  mask: radial-gradient(closest-side, transparent calc(100% - 0.625rem), #000 0);
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 0.625rem), #000 0);
+}
+
+.abyss-orbit-ring-inner {
+  inset: calc(var(--r) * 0.38);
+  border-style: dashed;
+  border-color: rgb(101 232 242 / 0.22);
+}
+
+/* An inclined orbit: it wobbles in depth as the floor turns. */
+.abyss-orbit-ring-tilted {
+  inset: calc(var(--r) * 0.14);
+  border-color: rgb(101 232 242 / 0.16);
+  transform: rotateY(28deg);
+}
+
+.abyss-orbit-nodes {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+/* A point on the track; the module face stands on it. */
+.abyss-orbit-slot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  transform: rotateZ(var(--a)) translateX(var(--r)) rotateZ(calc(var(--a) * -1));
+}
+
+/* Faces stand up from the floor and turn back against its spin. */
+.abyss-orbit-face {
+  position: absolute;
+  transform-origin: 50% var(--anchor);
+  transform: rotateX(-70deg);
+  animation: abyss-orbit-face var(--period) linear infinite;
+}
+
+@keyframes abyss-orbit-face {
+  from {
+    transform: rotateZ(0deg) rotateX(-70deg);
+  }
+
+  to {
+    transform: rotateZ(-360deg) rotateX(-70deg);
+  }
+}
+
+/* Nothing moves away from the pointer: the orbit stops while a module is in
+   use, and it rests while Skills is not the current destination. */
+.abyss-orbit[data-active] :is(.abyss-orbit-plane, .abyss-orbit-face, .abyss-orbit-body),
+.abyss-panel[inert]
+  :is(.abyss-orbit-plane, .abyss-orbit-face, .abyss-orbit-body, .abyss-crystal-spin) {
+  animation-play-state: paused;
+}
+
+.abyss-orbit-core {
+  --anchor: 50%;
+
+  top: 50%;
+  left: 50%;
+  width: 5rem;
+  height: 5rem;
+  margin: -2.5rem 0 0 -2.5rem;
+  color: rgb(162 244 242 / 0.7);
+  transition: opacity 200ms ease;
+}
+
+.abyss-orbit[data-active] .abyss-orbit-core {
+  opacity: 0;
+}
+
+.abyss-orbit-node {
+  /* From the top of the face to the centre of its crystal, which stands on
+     the track. */
+  --anchor: 2rem;
+
+  top: calc(var(--anchor) * -1);
+  left: -4.5rem;
+  width: 9rem;
+  padding: 0.5rem 0.25rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: none;
+  color: var(--mist-soft);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: opacity 200ms ease;
+}
+
+.abyss-orbit-node:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* While one module is open, the others step back. */
+.abyss-orbit[data-active] .abyss-orbit-node:not([data-active]) {
+  opacity: 0.45;
+}
+
+/* Depth: brightest at the front of the ring, dimmest at the back. The
+   static value is the reduced-motion pose; the animation keeps it in step
+   with the turning floor. */
+.abyss-orbit-body {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  text-shadow: 0 1px 0.5rem rgb(6 21 34 / 0.9);
+  opacity: calc(0.72 + 0.28 * sin(var(--a)));
+  animation: abyss-orbit-depth var(--period) linear infinite;
+  animation-delay: calc(var(--phase) * var(--period) * -1);
+  transition: transform 160ms var(--ease-out);
+}
+
+.abyss-orbit-node[data-active] .abyss-orbit-body {
+  /* Overrides the depth animation without stopping its clock. */
+  opacity: 1 !important;
+}
+
+.abyss-orbit-node:active .abyss-orbit-body {
+  transform: scale(0.97);
+}
+
+@keyframes abyss-orbit-depth {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+
+  12.5%,
+  37.5% {
+    opacity: 0.92;
+  }
+
+  25% {
+    opacity: 1;
+  }
+
+  62.5%,
+  87.5% {
+    opacity: 0.52;
+  }
+
+  75% {
+    opacity: 0.44;
+  }
+}
+
+.abyss-orbit-crystal {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 0.25rem;
+  color: var(--cyan);
+  perspective: 14rem;
+  transition:
+    transform 200ms var(--ease-out),
+    filter 200ms ease;
+}
+
+.abyss-orbit-node[data-active] .abyss-orbit-crystal {
+  filter: drop-shadow(0 0 0.5rem rgb(101 232 242 / 0.75));
+  transform: scale(1.12);
+}
+
+/* The crystal: a real 3D wireframe octahedron, seen from a little above. */
+.abyss-crystal-tilt {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: rotateX(-14deg);
+}
+
+.abyss-crystal-halo,
+.abyss-crystal-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: currentColor;
+}
+
+.abyss-crystal-halo {
+  fill: none;
+  stroke-width: 1;
+  opacity: 0.4;
+  transform: rotateX(90deg);
+}
+
+.abyss-crystal-spin {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-style: preserve-3d;
+  animation: abyss-crystal-turn 14s linear infinite;
+  /* Each crystal at its own point in the turn. */
+  animation-delay: calc(var(--i, 0) * -2.8s);
+}
+
+.abyss-crystal-face {
+  fill: rgb(101 232 242 / 0.05);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.abyss-crystal-face-cross {
+  transform: rotateY(90deg);
+}
+
+.abyss-crystal-waist {
+  stroke-opacity: 0.6;
+  transform: rotateX(90deg);
+}
+
+.abyss-orbit-node[aria-pressed='true'] .abyss-crystal-face {
+  fill: rgb(101 232 242 / 0.16);
+}
+
+@keyframes abyss-crystal-turn {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+.abyss-orbit-index {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.2em;
+  color: var(--signal, var(--cyan));
+}
+
+.abyss-orbit-name {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--white-mist);
+}
+
+.abyss-orbit-count {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--muted-mist);
+}
+
+/* The readout: a glass card at the core, shown while a module is in use. */
+.abyss-readout {
+  width: min(32rem, calc(var(--r) * 1.4));
+  padding: 1.125rem 1.375rem 1.25rem;
+  border: 1px solid rgb(101 232 242 / 0.28);
+  border-radius: 1rem;
+  background: rgb(6 21 34 / 0.74);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow:
+    0 1.5rem 3rem rgb(2 10 18 / 0.45),
+    inset 0 1px 0 rgb(162 244 242 / 0.08);
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.96);
+  transition:
+    opacity 150ms ease,
+    transform 150ms var(--ease-out),
+    visibility 0s linear 150ms;
+  pointer-events: none;
+}
+
+.abyss-orbit[data-active] .abyss-readout {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 200ms ease,
+    transform 200ms var(--ease-out),
+    visibility 0s;
+}
+
+.abyss-readout-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding-bottom: 0.625rem;
+  border-bottom: 1px solid rgb(162 244 242 / 0.14);
+}
+
+.abyss-readout-index {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+  color: var(--signal, var(--cyan));
+}
+
+.abyss-readout-title {
+  font-family: var(--font-heading);
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--white-mist);
+}
+
+.abyss-readout-count {
+  margin-left: auto;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-mist);
+}
+
+.abyss-readout .abyss-lane-skills {
+  justify-content: center;
+  gap: 0.5rem 1.125rem;
+  margin-top: 0.875rem;
+}
+
+.abyss-lane-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem 1.375rem;
+  margin-top: 0.875rem;
+}
+
+.abyss-skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--mist-soft);
+  transition: color 160ms ease;
+}
+
+.abyss-skill-gem {
+  flex: none;
+  width: 0.375rem;
+  height: 0.375rem;
+  border: 1px solid rgb(101 232 242 / 0.65);
+  transform: rotate(45deg);
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-skill:hover {
+    color: var(--white-mist);
+  }
+
+  .abyss-skill:hover .abyss-skill-gem {
+    background: var(--cyan);
+    box-shadow: 0 0 0.5rem rgb(101 232 242 / 0.8);
+  }
+}
+
+/* Skills opened with "+N more" arrive in a short cascade. */
+.abyss-skill[data-revealed] {
+  animation: abyss-skill-in 260ms var(--ease-out) both;
+  animation-delay: calc(var(--k, 0) * 28ms);
+}
+
+@keyframes abyss-skill-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* Profiles under the Home actions. */
+.abyss-social {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin-top: 1.5rem;
+}
+
+/* Profile names with a drawn underline and a small ↗ that lifts on hover. */
+.abyss-social-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2.75rem;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--mist-soft);
+  text-decoration: none;
+  transition: color 160ms var(--ease-out);
+}
+
+.abyss-social-link::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 1.2rem;
+  bottom: 0.6rem;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 220ms var(--ease-out);
+}
+
+.abyss-social-link .abyss-button-arrow {
+  margin: 0;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-social-link:hover {
+    color: var(--white-mist);
+  }
+
+  .abyss-social-link:hover::after {
+    transform: scaleX(1);
+  }
+
+  .abyss-social-link:hover .abyss-button-arrow {
+    transform: translate(2px, -2px);
+  }
+}
+
+/* ---------- Contact (D-040) ---------- */
+
+.abyss-terminal {
+  /* Beside the heading, like the project arc; the card inside tilts and
+     comes closer as the camera arrives (--v, set per frame). */
+  --cards-left: clamp(14rem, 24vw, 21rem);
+
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--cards-left);
+  width: min(44rem, calc(100vw - var(--cards-left) - var(--edge) * 2));
+  display: grid;
+  place-items: center;
+  padding-block: 6.25rem 3rem;
+  perspective: 1200px;
+  pointer-events: none;
+}
+
+.abyss-terminal-card {
+  width: min(30rem, 100%);
+  padding: 1.75rem 1.75rem 1.5rem;
+  border: 1px solid rgb(101 232 242 / 0.38);
+  border-radius: 1rem;
+  background: linear-gradient(180deg, rgb(13 46 64 / 0.72), rgb(5 18 29 / 0.82));
+  box-shadow:
+    inset 0 1px 0 rgb(162 244 242 / 0.16),
+    0 0 2.5rem rgb(101 232 242 / 0.1),
+    0 2rem 4rem -1.5rem rgb(0 0 0 / 0.7);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  transform: rotateY(-9deg) rotateX(2deg) scale(calc(0.82 + var(--v, 1) * 0.18));
+  transform-origin: 30% 50%;
+}
+
+.abyss-terminal-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--soft-aqua);
+}
+
+.abyss-email {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.875rem;
+  margin-top: 0.75rem;
+}
+
+.abyss-email-link {
+  font-family: var(--font-heading);
+  font-size: clamp(1.125rem, 1.7vw, 1.5rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--white-mist);
+  text-decoration: underline;
+  text-decoration-color: rgb(162 244 242 / 0.3);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+  overflow-wrap: anywhere;
+  transition: text-decoration-color 200ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-email-link:hover {
+    text-decoration-color: var(--cyan);
+  }
+}
+
+.abyss-copy {
+  min-height: 2rem;
+  min-width: 4.5rem;
+  padding: 0 0.75rem;
+  border: 1px solid rgb(162 244 242 / 0.3);
+  border-radius: 999px;
+  background: rgb(6 21 34 / 0.4);
+  color: var(--soft-aqua);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    color 160ms var(--ease-out);
+}
+
+.abyss-copy[data-copied='true'] {
+  border-color: var(--cyan);
+  color: var(--white-mist);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-copy:hover {
+    border-color: var(--cyan);
+  }
+}
+
+.abyss-copy:active {
+  transform: scale(0.96);
+}
+
+.abyss-terminal-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin-top: 1.5rem;
+}
+
+/* Link tiles (owner, 2026-12-07): mark at the top left, a ↗ at the top right,
+   the name along the bottom. No handles, so nothing crowds the right edge. */
+.abyss-terminal-link {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    'mark . arrow'
+    'label label label';
+  align-items: center;
+  row-gap: 1.125rem;
+  min-height: 5.5rem;
+  padding: 1rem 1rem 0.9375rem;
+  overflow: hidden;
+  border: 1px solid rgb(101 232 242 / 0.24);
+  border-radius: 0.75rem;
+  background: linear-gradient(160deg, rgb(13 46 64 / 0.55), rgb(6 21 34 / 0.55));
+  color: var(--soft-aqua);
+  text-decoration: none;
+  transition:
+    transform 160ms var(--ease-out),
+    border-color 200ms ease,
+    background-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+/* A band of light that crosses the tile once on hover. */
+.abyss-terminal-link::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgb(162 244 242 / 0.14) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+
+.abyss-terminal-mark {
+  grid-area: mark;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.abyss-terminal-arrow {
+  grid-area: arrow;
+  color: var(--muted-mist);
+  transition:
+    transform 200ms var(--ease-out),
+    color 200ms ease;
+}
+
+.abyss-terminal-label {
+  grid-area: label;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--white-mist);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-terminal-link:hover {
+    border-color: rgb(101 232 242 / 0.7);
+    box-shadow: 0 0.75rem 1.75rem -1rem rgb(101 232 242 / 0.35);
+    transform: translateY(-2px);
+  }
+
+  .abyss-terminal-link:hover::before {
+    transform: translateX(100%);
+    transition: transform 700ms var(--ease-out);
+  }
+
+  .abyss-terminal-link:hover .abyss-terminal-arrow {
+    color: var(--cyan);
+    transform: translate(2px, -2px);
+  }
+}
+
+.abyss-terminal-link:focus-visible .abyss-terminal-arrow {
+  color: var(--cyan);
+}
+
+.abyss-terminal-link:active {
+  transform: scale(0.97);
+}
+
+/* ---------- Side step controls ---------- */
+
+.abyss-step {
+  position: absolute;
+  right: var(--edge);
+  bottom: clamp(1.25rem, 5vh, 2.5rem);
+  z-index: 2;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid rgb(101 232 242 / 0.22);
+  border-radius: 1rem;
+  background: rgb(5 18 29 / 0.6);
+  box-shadow: 0 0 2rem rgb(101 232 242 / 0.08);
+  backdrop-filter: blur(8px);
+}
+
+.abyss-step-button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 1.25rem;
+  min-width: 10.5rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid rgb(101 232 242 / 0.32);
+  border-radius: 0.625rem;
+  background: rgb(6 21 34 / 0.5);
+  color: var(--soft-aqua);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  letter-spacing: 0.24em;
+  text-align: right;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    transform 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
+}
+
+.abyss-step-glyph {
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  color: var(--cyan);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-step-button:hover {
+    border-color: var(--cyan);
+    box-shadow: 0 0 1rem rgb(101 232 242 / 0.2);
+  }
+}
+
+.abyss-step-button:active {
+  transform: scale(0.97);
+}
+
+/* ---------- Navigation hidden at Home ---------- */
+
+.abyss-top {
+  transition:
+    opacity 400ms var(--ease-out),
+    transform 400ms var(--ease-out);
+}
+
+.abyss-top[data-hidden='true']:not(:focus-within) {
+  opacity: 0;
+  transform: translateY(-0.75rem);
+  pointer-events: none;
+}
+
+.abyss-top[data-hidden='true']:not(:focus-within) a {
+  pointer-events: none;
+}
+
+/* ---------- Glowing cursor (mouse only) ---------- */
+
+html[data-cursor='glow'],
+html[data-cursor='glow'] * {
+  cursor: none;
+}
+
+/* A modal dialog sits above the ring: give the system cursor back there. */
+html[data-cursor='glow']:has(dialog[open]),
+html[data-cursor='glow']:has(dialog[open]) * {
+  cursor: auto;
+}
+
+.abyss-cursor,
+.abyss-cursor-dot {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.abyss-cursor[data-shown='true'],
+.abyss-cursor-dot[data-shown='true'] {
+  opacity: 1;
+}
+
+html:has(dialog[open]) .abyss-cursor,
+html:has(dialog[open]) .abyss-cursor-dot {
+  opacity: 0;
+}
+
+.abyss-cursor::before {
+  content: '';
+  position: absolute;
+  width: 1.625rem;
+  height: 1.625rem;
+  margin: -0.8125rem 0 0 -0.8125rem;
+  border: 1px solid rgb(162 244 242 / 0.7);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(101 232 242 / 0.12), rgb(101 232 242 / 0) 70%);
+  box-shadow:
+    0 0 0.75rem rgb(101 232 242 / 0.45),
+    inset 0 0 0.5rem rgb(101 232 242 / 0.25);
+  transition:
+    transform 220ms var(--ease-out),
+    border-color 220ms var(--ease-out);
+}
+
+.abyss-cursor[data-active='true']::before {
+  border-color: var(--cyan);
+  transform: scale(1.4);
+}
+
+.abyss-cursor[data-pressed='true']::before {
+  transform: scale(0.85);
+}
+
+.abyss-cursor-dot::before {
+  content: '';
+  position: absolute;
+  width: 0.3125rem;
+  height: 0.3125rem;
+  margin: -0.15625rem 0 0 -0.15625rem;
+  border-radius: 50%;
+  background: var(--white-mist);
+  box-shadow: 0 0 0.375rem rgb(162 244 242 / 0.9);
+}
+
+/* Career: a vertical timeline, echoing the column of light in the scene. */
+.abyss-timeline .abyss-group {
+  position: relative;
+  padding-left: 1.25rem;
+}
+
+.abyss-timeline .abyss-group::before {
+  content: '';
+  position: absolute;
+  top: 0.5rem;
+  bottom: 0;
+  left: 0.1875rem;
+  width: 1px;
+  background: linear-gradient(180deg, var(--line-strong), var(--line));
+}
+
+.abyss-timeline .abyss-group > .abyss-item-group::before,
+.abyss-timeline .abyss-group > summary::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-top: 0.15rem;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 0.5rem rgb(101 232 242 / 0.7);
+}
+
+.abyss-timeline .abyss-items li {
+  padding-block: 0.5rem;
+  border: 0;
+}
+
+.abyss-timeline .abyss-items li:last-child {
+  border: 0;
+}
+
+/* ---------- Type roles (D-035) ---------- */
+
+.abyss-heading,
+.abyss-role,
+.abyss-deck-title,
+.abyss-project-name,
+.abyss-dialog-title {
+  font-family: var(--font-heading);
+}
+
+.abyss-item-meta,
+.abyss-deck-meta,
+.abyss-tags,
+.abyss-project-summary,
+.abyss-deck-count,
+.abyss-item-group {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+/* ---------- Home identity ---------- */
+
+/* No card edge (owner: the name should blend with the scene, as on the
+   reference): a feathered haze of blurred water behind the text that fades
+   to nothing, and the name carrying the glow. */
+.abyss-identity {
+  position: relative;
+  isolation: isolate;
+}
+
+/* Home always fits; letting it overflow keeps the haze from being clipped
+   into a hard rectangle (and from adding scrollbars). */
+.abyss-panel[data-panel='home'] {
+  overflow: visible;
+}
+
+.abyss-identity::before {
+  content: '';
+  position: absolute;
+  inset: -22% -16% -22% -20%;
+  z-index: -1;
+  background: radial-gradient(
+    closest-side,
+    rgb(6 21 34 / 0.62),
+    rgb(10 34 52 / 0.32) 55%,
+    transparent
+  );
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  mask-image: radial-gradient(closest-side, #000 40%, transparent);
+  -webkit-mask-image: radial-gradient(closest-side, #000 40%, transparent);
+  pointer-events: none;
+}
+
+.abyss-identity .abyss-heading {
+  text-shadow:
+    0 0 1.25rem rgb(101 232 242 / 0.4),
+    0 0 3.5rem rgb(101 232 242 / 0.22);
+}
+
+.abyss-role {
+  margin-top: 0.625rem;
+  font-size: 1.125rem;
+  font-weight: 550;
+  color: var(--soft-aqua);
+}
+
+.abyss-identity .abyss-lede {
+  margin-top: 0.75rem;
+}
+
+/* ---------- Projects as a network (owner, 2026-12-07; D-047) ----------
+   Each project is a node of a glowing graph laid over the 3D network. The
+   stage keeps the drawing's aspect ratio, so the lines (SVG) and the cards
+   (HTML, placed in %) stay in register at any size. */
+
+.abyss-projects {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--edge) * -1);
+  width: 100vw;
+  display: grid;
+  place-items: center;
+  padding-block: 9rem 1.5rem;
+  pointer-events: none;
+}
+
+.abyss-net {
+  position: relative;
+  width: min(62rem, 82vw, calc((100svh - 11rem) * 1000 / 420));
+  aspect-ratio: 1000 / 420;
+}
+
+.abyss-net-graph {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.abyss-net-graph[data-variant='tall'] {
+  display: none;
+}
+
+.abyss-net-edge {
+  stroke: rgb(101 232 242 / 0.3);
+  stroke-width: 1;
+  transition: stroke 200ms ease;
+}
+
+/* The hovered or focused project's own connections light up. */
+.abyss-net-edge[data-hot] {
+  stroke: rgb(162 244 242 / 0.9);
+}
+
+.abyss-net-hub {
+  fill: var(--cyan);
+  stroke: rgb(101 232 242 / 0.22);
+  stroke-width: 7;
+  paint-order: stroke;
+}
+
+/* A light travels the chain from the first project to the last, one line
+   after another (0.8 s each), then rests. */
+.abyss-net-pulse {
+  stroke: rgb(214 252 255 / 0.95);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 10 200;
+  stroke-dashoffset: 12;
+  animation: abyss-net-pulse 6.4s linear infinite;
+  animation-delay: calc(var(--step, 0) * 0.8s);
+}
+
+@keyframes abyss-net-pulse {
+  0% {
+    stroke-dashoffset: 12;
+  }
+
+  12.5%,
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+
+.abyss-panel[inert] .abyss-net-pulse {
+  animation-play-state: paused;
+}
+
+.abyss-net-nodes {
+  position: absolute;
+  inset: 0;
+}
+
+/* The name sits on its node; the summary unfolds below it. */
+.abyss-project {
+  position: absolute;
+  top: var(--wy);
+  left: var(--wx);
+  width: min(13rem, 23%);
+  transform: translate(-50%, -2.25rem);
+}
+
+.abyss-project-node {
+  display: grid;
+  gap: 0.125rem;
+  width: 100%;
+  padding: 0.875rem 1.125rem;
+  border: 1px solid rgb(162 244 242 / 0.22);
+  border-radius: 0.875rem;
+  background: linear-gradient(180deg, rgb(16 59 82 / 0.62), rgb(6 21 34 / 0.78));
+  box-shadow:
+    inset 0 1px 0 rgb(162 244 242 / 0.14),
+    0 1.5rem 2.5rem -1.5rem rgb(0 0 0 / 0.65);
+  backdrop-filter: blur(6px);
+  color: var(--white-mist);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    transform 200ms var(--ease-out),
+    border-color 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out);
+}
+
+.abyss-project-index {
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.2em;
+  color: var(--signal, var(--cyan));
+}
+
+.abyss-project-name {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* The summary unfolds on hover or focus: rows animate from 0fr to 1fr. */
+.abyss-project-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 240ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+
+.abyss-project-summary {
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--soft-aqua);
+}
+
+.abyss-project-summary::before {
+  content: '';
+  display: block;
+  height: 0.375rem;
+}
+
+.abyss-project-node:focus-visible .abyss-project-reveal {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-project-node:hover {
+    border-color: rgb(101 232 242 / 0.55);
+    box-shadow:
+      inset 0 1px 0 rgb(162 244 242 / 0.2),
+      0 0 1.5rem rgb(101 232 242 / 0.15),
+      0 1.5rem 2.5rem -1.5rem rgb(0 0 0 / 0.65);
+    transform: translateY(-2px);
+  }
+
+  .abyss-project-node:hover .abyss-project-reveal {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+.abyss-project-node:active {
+  transform: scale(0.98);
+}
+
+/* The full card, in a modal dialog on the top layer. */
+.abyss-dialog {
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--white-mist);
+  overflow: visible;
+  pointer-events: auto;
+}
+
+.abyss-dialog[open] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out),
+    overlay 220ms allow-discrete,
+    display 220ms allow-discrete;
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.97);
+  }
+}
+
+.abyss-dialog::backdrop {
+  background: rgb(3 12 20 / 0.6);
+  backdrop-filter: blur(4px);
+}
+
+.abyss-dialog-card {
+  position: relative;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1.5rem 1.5rem 1.5rem;
+  border: 1px solid rgb(101 232 242 / 0.35);
+  border-radius: 1rem;
+  background: linear-gradient(180deg, rgb(13 46 64), rgb(7 25 39));
+  box-shadow:
+    inset 0 1px 0 rgb(162 244 242 / 0.16),
+    0 2rem 4rem -1rem rgb(0 0 0 / 0.75);
+}
+
+.abyss-dialog-title {
+  padding-right: 3rem;
+  font-size: 1.625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.abyss-dialog-text {
+  margin-top: 0.625rem;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--mist-soft);
+}
+
+.abyss-dialog .abyss-tags {
+  margin-top: 0.875rem;
+}
+
+.abyss-dialog .abyss-links {
+  margin-top: 0.875rem;
+}
+
+.abyss-dialog-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid rgb(162 244 242 / 0.3);
+  border-radius: 50%;
+  background: rgb(6 21 34 / 0.75);
+  color: var(--white-mist);
+  cursor: pointer;
+  transition:
+    transform 160ms var(--ease-out),
+    border-color 160ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-dialog-close:hover {
+    border-color: var(--cyan);
+  }
+}
+
+.abyss-dialog-close:active {
+  transform: scale(0.95);
+}
+
+.abyss-hint {
+  position: absolute;
+  bottom: clamp(1rem, 3.5vh, 2rem);
+  left: 50%;
+  font-size: 0.8125rem;
+  color: var(--muted-mist);
+  transform: translateX(-50%);
+  transition: opacity 300ms var(--ease-out);
+}
+
+.abyss-hint[data-show='false'] {
+  opacity: 0;
+}
+
+/* ---------- Signal type (D-041) ----------
+   After the reference: names and headings in Space Grotesk, reading text in
+   Inter, and every label, button and control in letter-spaced uppercase
+   JetBrains Mono, in one signal cyan. Clean, short, technical. */
+
+.abyss {
+  --signal: #6fd0e2;
+}
+
+.abyss-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-bottom: 1.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+
+.abyss-eyebrow-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 0.5rem var(--signal);
+  animation: abyss-pulse 2.6s ease-in-out infinite;
+}
+
+@keyframes abyss-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.abyss-identity .abyss-heading {
+  /* Clean, with only a faint halo. The name is set in Inter (owner,
+     2026-12-07: "professional font style"): Space Grotesk's quirky J, a and k
+     read as techy; Inter, tight and semibold, reads as a signature. */
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  font-feature-settings: 'ss01', 'cv11';
+  text-shadow: 0 0 2.5rem rgb(101 232 242 / 0.16);
+}
+
+.abyss-role {
+  margin-top: 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.6;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+
+.abyss-identity .abyss-lede {
+  margin-top: 1.25rem;
+  font-size: 1.1875rem;
+  color: var(--mist-soft);
+}
+
+/* Proof points: a mono label in signal cyan, then the fact (owner, D-042). */
+.abyss-highlights {
+  display: grid;
+  gap: 0.375rem;
+  margin-top: 1rem;
+  font-size: 0.875rem;
+  color: var(--white-mist);
+}
+
+.abyss-highlights li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.abyss-highlight-label {
+  min-width: 7.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+
+.abyss-actions {
+  margin-top: 2.25rem;
+}
+
+.abyss-button {
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border: 1px solid rgb(111 208 226 / 0.45);
+  border-radius: 0.5rem;
+  background: rgb(6 21 34 / 0.35);
+  color: var(--signal);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.abyss-button-arrow {
+  margin: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .abyss-button:hover {
+    border-color: var(--signal);
+    background: rgb(111 208 226 / 0.1);
+    color: var(--white-mist);
+    box-shadow: 0 0 1rem rgb(111 208 226 / 0.15);
+  }
+}
+
+/* Plain text links, no boxes (owner, D-041): the underline draws on hover. */
+.abyss-social {
+  gap: 0 1.75rem;
+  margin-top: 1.25rem;
+}
+
+.abyss-social-link {
+  min-height: 2.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted-mist);
+}
+
+.abyss-social-link::after {
+  right: 0.18em;
+}
+
+.abyss-node-label {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.abyss-hint,
+.abyss-more-toggle,
+.abyss-tags-more,
+.abyss-more > summary,
+.abyss-deck-count {
+  font-family: var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.abyss-hint,
+.abyss-more-toggle,
+.abyss-tags-more,
+.abyss-more > summary {
+  font-size: 0.6875rem;
+}
+
+/* Home hint, after the reference: a letter-spaced line with a thin rule
+   beneath it and a short light running along the rule. */
+.abyss-hint {
+  display: grid;
+  justify-items: center;
+  gap: 0.625rem;
+  color: var(--signal);
+  letter-spacing: 0.3em;
+  white-space: nowrap;
+}
+
+.abyss-hint-rule {
+  position: relative;
+  display: block;
+  width: 9rem;
+  height: 1px;
+  overflow: hidden;
+  background: rgb(111 208 226 / 0.22);
+}
+
+.abyss-hint-rule::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, var(--white-mist), transparent);
+  transform: translateX(-100%);
+  animation: abyss-hint-run 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes abyss-hint-run {
+  to {
+    transform: translateX(290%);
+  }
+}
+
+.abyss-hint[data-show='false'] .abyss-hint-rule::after {
+  animation-play-state: paused;
+}
+
+/* Contact: the signal tree beside the heading (owner request, D-041). */
+.abyss-signal-tree {
+  display: block;
+  width: min(20rem, 100%);
+  height: 16rem;
+  margin-top: 1.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .abyss-hint-rule::after {
+    animation: none;
+    transform: translateX(95%);
+  }
+}
+
+@media (max-aspect-ratio: 9/10) {
+  .abyss-signal-tree {
+    display: none;
+  }
+}
+
+.abyss-link {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* ---------- Portrait: sphere above, panel below (matches poseAt) ---------- */
+
+@media (max-aspect-ratio: 9/10) {
+  .abyss {
+    --edge: 1.25rem;
+  }
+
+  .abyss::before {
+    inset: auto 0 0;
+    width: auto;
+    height: 62svh;
+    background: linear-gradient(
+      0deg,
+      rgb(6 21 34 / 0.9) 0%,
+      rgb(6 21 34 / 0.6) 55%,
+      rgb(6 21 34 / 0)
+    );
+  }
+
+  /* Six labels do not fit side by side: only the current one is shown. */
+  .abyss-node-label {
+    position: absolute;
+    top: 2.5rem;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .abyss-nav li {
+    position: relative;
+    display: flex;
+    justify-content: center;
+  }
+
+  .abyss-node {
+    min-height: 3.75rem;
+  }
+
+  .abyss-node[aria-current='page'] .abyss-node-label {
+    opacity: 1;
+  }
+
+  .abyss-panels {
+    top: auto;
+    right: var(--edge);
+    width: auto;
+    height: 48svh;
+    padding-block: 0 clamp(1rem, 3vh, 1.75rem);
+    align-items: end;
+    /* One row the height of the area: a long panel scrolls inside it instead
+       of setting the row's height for every panel (which pushed the shorter
+       ones, and the end of the long ones, below the screen). */
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .abyss-lede {
+    font-size: 1rem;
+  }
+
+  .abyss-actions .abyss-button {
+    flex: 1 1 10rem;
+    justify-content: center;
+  }
+
+  .abyss-hint {
+    display: none;
+  }
+
+  /* Portrait: the heading leads, the modules become a grid of tappable
+     tiles, and the readout opens under them. */
+  .abyss-panel[data-centred] > [data-drift]:first-child {
+    position: static;
+    width: auto;
+    text-align: left;
+    pointer-events: auto;
+  }
+
+  .abyss-orbit {
+    position: static;
+    width: auto;
+    display: block;
+    margin-top: 1rem;
+    padding: 0;
+  }
+
+  .abyss-orbit-stage {
+    width: 100%;
+    height: auto;
+    perspective: none;
+  }
+
+  .abyss-orbit-plane {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    transform: none;
+    animation: none;
+  }
+
+  .abyss-orbit-ring,
+  .abyss-orbit-core {
+    display: none;
+  }
+
+  .abyss-orbit-nodes {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+    gap: 0.5rem;
+  }
+
+  .abyss-orbit-slot {
+    position: static;
+    width: auto;
+    height: auto;
+    transform: none;
+  }
+
+  .abyss-orbit-node {
+    position: static;
+    width: 100%;
+    border: 1px solid rgb(101 232 242 / 0.2);
+    background: rgb(6 21 34 / 0.45);
+    transform: none;
+    animation: none;
+  }
+
+  .abyss-orbit-body {
+    opacity: 1;
+    animation: none;
+  }
+
+  .abyss-orbit-crystal {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  .abyss-readout {
+    width: auto;
+    margin-top: 0.75rem;
+    transform: none;
+  }
+
+  .abyss-orbit:not([data-active]) .abyss-readout {
+    display: none;
+  }
+
+  /* Portrait: a compact two-by-two web, so all four projects fit. */
+  .abyss-projects {
+    position: static;
+    width: auto;
+    display: block;
+    margin-top: 0.75rem;
+    padding: 0;
+  }
+
+  .abyss-net {
+    width: 100%;
+    aspect-ratio: 340 / 230;
+  }
+
+  .abyss-net-graph[data-variant='wide'] {
+    display: none;
+  }
+
+  .abyss-net-graph[data-variant='tall'] {
+    display: block;
+  }
+
+  .abyss-project {
+    top: var(--ty);
+    left: var(--tx);
+    width: 46%;
+    transform: translate(-50%, -50%);
+  }
+
+  .abyss-project-node {
+    padding: 0.625rem 0.75rem;
+  }
+
+  .abyss-project-name {
+    font-size: 1rem;
+  }
+
+  .abyss-project-summary {
+    font-size: 0.6875rem;
+  }
+
+  .abyss-terminal {
+    position: static;
+    width: auto;
+    display: block;
+    margin-top: 1rem;
+    padding: 0;
+    perspective: none;
+  }
+
+  .abyss-terminal-card {
+    width: auto;
+    padding: 1.25rem;
+    transform: none;
+  }
+
+  /* Shorter tiles, so the whole card fits the lower half of the screen. */
+  .abyss-terminal-links {
+    margin-top: 1.125rem;
+    gap: 0.5rem;
+  }
+
+  .abyss-terminal-link {
+    grid-template-areas: 'mark label arrow';
+    column-gap: 0.625rem;
+    min-height: 3rem;
+    padding: 0 0.875rem;
+  }
+
+  .abyss-terminal-label {
+    font-size: 0.75rem;
+    letter-spacing: 0.14em;
+  }
+
+  .abyss-step {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No travel under reduced motion: panels cross-fade instead of drifting. */
+  .abyss-panel {
+    transition:
+      opacity 200ms ease,
+      visibility 200ms;
+  }
+
+  .abyss-eyebrow-dot {
+    animation: none;
+  }
+
+  .abyss-skill[data-revealed] {
+    animation-name: abyss-fade-in;
+    animation-delay: 0ms;
+  }
+
+  .abyss-orbit-plane,
+  .abyss-orbit-face,
+  .abyss-orbit-body,
+  .abyss-crystal-spin {
+    animation: none;
+  }
+
+  .abyss-net-pulse {
+    display: none;
+  }
+
+  .abyss-deck-card,
+  .abyss-top,
+  .abyss-project-reveal,
+  .abyss-dialog[open] {
+    transition: none;
+  }
+}
+
+@keyframes abyss-fade-in {
+  from {
+    opacity: 0;
+  }
+}
