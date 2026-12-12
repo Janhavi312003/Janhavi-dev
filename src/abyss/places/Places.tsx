@@ -9,6 +9,7 @@ import {
   Group,
   LatheGeometry,
   LineSegments,
+  MathUtils,
   Mesh,
   PlaneGeometry,
   Points,
@@ -23,7 +24,8 @@ import { WATER_LEVEL } from '../../config/environment.ts';
 import { addLight } from '../../world/blending.ts';
 import { glslCommon } from '../../world/environment/glsl.ts';
 import { SHARED } from '../../world/shared.ts';
-import { journey, LAST, STOPS } from '../journey.ts';
+import { dive } from '../focus.ts';
+import { journey, LAST, STOPS, stopIndex, type StopId } from '../journey.ts';
 import { PANELS } from '../content.ts';
 import { useReducedMotion } from '../../state/motion.ts';
 import {
@@ -44,12 +46,12 @@ import {
  */
 
 const FLOOR = WATER_LEVEL;
-const target = (index: number) => new Vector3(...(STOPS[index]?.target ?? [0, 0, 0]));
+const target = (id: StopId) => new Vector3(...(STOPS[stopIndex(id)]?.target ?? [0, 0, 0]));
 
 /** Skills: a crystal cluster grown from a rock, one large crystal per skill group. */
 function skillsPlace(): Group {
   const group = new Group();
-  const centre = target(1);
+  const centre = target('skills');
   const glow = new Vector3(centre.x, centre.y + 0.2, centre.z);
 
   const base = new Mesh(rockGeometry(11, 0.22), stoneMaterial(glow, 1.6));
@@ -109,7 +111,7 @@ function skillsPlace(): Group {
 /** Experience: a trail of lanterns along a rock ledge, one per role. */
 function experiencePlace(): Group {
   const group = new Group();
-  const centre = target(2);
+  const centre = target('experience');
   const count = Math.max(2, PANELS.experience.items.length);
   const start = new Vector3(centre.x - 1.1, FLOOR, centre.z + 2.6);
   const end = new Vector3(centre.x + 1.0, FLOOR, centre.z - 2.8);
@@ -163,7 +165,7 @@ function experiencePlace(): Group {
 /** Projects: a network of light behind the floating project cards (HTML). */
 function projectsPlace(): Group {
   const group = new Group();
-  const centre = target(3);
+  const centre = target('projects');
   const rand = random(31);
   const nodes: Vector3[] = [];
   for (let i = 0; i < 46; i += 1) {
@@ -192,23 +194,39 @@ function projectsPlace(): Group {
   const lines = new BufferGeometry();
   lines.setAttribute('position', new BufferAttribute(new Float32Array(pairs), 3));
   lines.setAttribute('aAlpha', new BufferAttribute(new Float32Array(alphas), 1));
-  group.add(new LineSegments(lines, networkLineMaterial(0.55)));
+  const lineMaterial = networkLineMaterial(0.55);
+  const pointMaterial = glowPointsMaterial(0.8);
+  group.add(new LineSegments(lines, lineMaterial));
   group.add(
     new Points(
       sizedPoints(
         nodes,
         nodes.map(() => 0.16 + rand() * 0.22),
       ),
-      glowPointsMaterial(0.8),
+      pointMaterial,
     ),
   );
+  // Brightened while the camera dives in toward an open project (D-048).
+  const glow: Glow[] = [
+    { material: lineMaterial, base: 0.55 },
+    { material: pointMaterial, base: 0.8 },
+  ];
+  group.userData['glow'] = glow;
   return group;
 }
+
+interface Glow {
+  readonly material: ShaderMaterial;
+  readonly base: number;
+}
+
+/** How much brighter the network is at the bottom of the dive. */
+const DIVE_GLOW = 0.9;
 
 /** Education & Achievements: a vertical line of light with a stone tablet per item. */
 function educationPlace(): Group {
   const group = new Group();
-  const centre = target(4);
+  const centre = target('career');
   const surface = 10.4;
   const height = surface - FLOOR;
   const axis = new Vector3(centre.x + 0.25, 0, centre.z);
@@ -310,7 +328,7 @@ function octahedronEdges(width: number, height: number): BufferGeometry {
 /** Contact: the light above. A rippling surface seen from below, with rays. */
 function contactPlace(): Group {
   const group = new Group();
-  const centre = target(5);
+  const centre = target('contact');
   const surfaceY = 10.4;
 
   const surface = new Mesh(
@@ -491,17 +509,65 @@ function disposeAll(root: Group) {
 
 /** How far (in stops) a place stays drawn: the next place appears while travelling. */
 const DRAW_RANGE = 1.3;
+/** How far (in stops) a place drawn only on the final approach appears. */
+const NEAR_RANGE = 0.8;
 /** Index of the Projects stop. */
-const PROJECTS = 3;
+const PROJECTS = stopIndex('projects');
+/**
+ * Places drawn only on the final approach, so they do not stand behind the
+ * stop before them: since Projects comes first (D-055), the lanterns showed
+ * through the project network, and Career's column of light rose behind the
+ * Experience text and navigation.
+ */
+const LATE = [stopIndex('experience'), stopIndex('career')];
+
+/**
+ * Over how much of the journey (in stops) a place drawn only on the final
+ * approach rises out of the water, so it never switches on in one frame.
+ */
+const NEAR_FADE = 0.35;
+
+/** Each place's materials share one uAppear uniform (materials.ts). */
+function shareAppear(place: Group): { value: number } {
+  const appear = { value: 1 };
+  place.traverse((object) => {
+    const materials = (object as Partial<{ material: Material | Material[] }>).material;
+    for (const material of Array.isArray(materials) ? materials : materials ? [materials] : []) {
+      if (material instanceof ShaderMaterial && 'uAppear' in material.uniforms) {
+        material.uniforms['uAppear'] = appear;
+      }
+    }
+  });
+  return appear;
+}
 
 /** Scene objects are mutable three.js state, updated outside React each frame. */
 function showNear(places: readonly (readonly [number, Group])[], progress: number) {
   for (const [stop, place] of places) {
     // The surface above Contact stays in view from the stops before it. The
     // project network is busy, so it appears only on the approach to Projects
-    // and does not clutter Experience behind its text.
-    const range = stop === LAST ? DRAW_RANGE + 1.5 : stop === PROJECTS ? 0.8 : DRAW_RANGE;
-    place.visible = Math.abs(progress - stop) < range;
+    // and does not clutter the stops on either side behind their text.
+    const near = stop === PROJECTS || (LATE.includes(stop) && progress < stop);
+    const range = stop === LAST ? DRAW_RANGE + 1.5 : near ? NEAR_RANGE : DRAW_RANGE;
+    const distance = Math.abs(progress - stop);
+    const appear = near
+      ? 1 - MathUtils.smoothstep(distance, NEAR_RANGE - NEAR_FADE, NEAR_RANGE)
+      : 1;
+    place.visible = distance < range && appear > 0;
+    const uniform = place.userData['appear'] as { value: number } | undefined;
+    if (uniform) uniform.value = appear;
+  }
+}
+
+/** The Projects network brightens as the camera dives into it (D-048). */
+function glowWithDive(places: readonly (readonly [number, Group])[], weight: number) {
+  for (const [, place] of places) {
+    const glow = place.userData['glow'] as readonly Glow[] | undefined;
+    if (!glow || !place.visible) continue;
+    for (const { material, base } of glow) {
+      const strength = material.uniforms['uStrength'];
+      if (strength) strength.value = base * (1 + DIVE_GLOW * weight);
+    }
   }
 }
 
@@ -510,13 +576,16 @@ export function Places() {
     const group = new Group();
     // Index = the stop each place belongs to.
     const byStop: [number, Group][] = [
-      [1, skillsPlace()],
-      [2, experiencePlace()],
-      [3, projectsPlace()],
-      [4, educationPlace()],
-      [5, contactPlace()],
+      [stopIndex('skills'), skillsPlace()],
+      [stopIndex('projects'), projectsPlace()],
+      [stopIndex('experience'), experiencePlace()],
+      [stopIndex('career'), educationPlace()],
+      [stopIndex('contact'), contactPlace()],
     ];
-    for (const [, place] of byStop) group.add(place);
+    for (const [, place] of byStop) {
+      place.userData['appear'] = shareAppear(place);
+      group.add(place);
+    }
     group.add(bubbles());
     return { root: group, places: byStop };
   }, []);
@@ -524,6 +593,7 @@ export function Places() {
   const still = useReducedMotion();
   useFrame((_, delta) => {
     showNear(places, journey.getState().progress);
+    glowWithDive(places, dive.weight);
     if (still) return;
     for (const [, place] of places) {
       if (!place.visible) continue;

@@ -1,172 +1,113 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { destinationNav, dialogNamed, openDestination } from './helpers.ts';
+import { currentPanel, expectAt, projectNodes, settled, STOPS } from './helpers.ts';
 
 async function expectNoAxeViolations(page: Page) {
   const results = await new AxeBuilder({ page }).analyze();
-  expect(results.violations).toEqual([]);
+  expect(
+    results.violations.map((violation) => ({
+      id: violation.id,
+      nodes: violation.nodes.map((node) => node.target.join(' ')),
+    })),
+  ).toEqual([]);
 }
-
-async function activeElementSummary(page: Page) {
-  return page.evaluate(() => {
-    const el = document.activeElement;
-    return {
-      tag: el?.tagName ?? null,
-      text: el?.textContent.trim() ?? null,
-      inDialog: el?.closest('dialog') !== null,
-    };
-  });
-}
-
-test.describe('required accessibility tests (ARCHITECTURE §9)', () => {
-  test('Experience: Escape collapses an expanded card, a second Escape closes the dialog', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    await openDestination(page, 'Experience');
-    const experience = dialogNamed(page, 'Experience');
-    const marker = experience.getByRole('button', { name: /Frontend Developer Intern/ });
-
-    await marker.click();
-    await expect(marker).toHaveAttribute('aria-expanded', 'true');
-
-    await page.keyboard.press('Escape');
-    await expect(marker).toHaveAttribute('aria-expanded', 'false');
-    await expect(experience).toBeVisible();
-    await expect(marker).toBeFocused();
-
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page).toHaveURL(/\/$/);
-  });
-
-  test('the Home control inside a destination dialog is reachable and works while the background is inert', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    await openDestination(page, 'Skills');
-
-    // Tabbing never leaves the modal dialog.
-    for (let i = 0; i < 25; i += 1) {
-      await page.keyboard.press('Tab');
-      expect((await activeElementSummary(page)).inDialog).toBe(true);
-    }
-
-    const home = dialogNamed(page, 'Skills').getByRole('link', { name: 'Home' });
-    await home.focus();
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-  });
-
-  test('deep link: the dialog heading receives initial focus, no interactive control is focused', async ({
-    page,
-  }) => {
-    await page.goto('/certifications');
-    await expect(dialogNamed(page, 'Certifications')).toBeVisible();
-
-    const focused = await activeElementSummary(page);
-    expect(focused.tag).toBe('H2');
-    expect(focused.text).toBe('Certifications');
-    expect(focused.inDialog).toBe(true);
-  });
-
-  test('deep link: after returning to navigation, focus is on the corresponding destination control', async ({
-    page,
-  }) => {
-    await page.goto('/contact');
-    await dialogNamed(page, 'Contact').getByRole('button', { name: 'Close' }).click();
-    await expect(page).toHaveURL(/\/$/);
-    await expect(destinationNav(page).getByRole('link', { name: 'Contact' })).toBeFocused();
-  });
-});
-
-test.describe('focus management', () => {
-  test('closing a destination returns focus to the control that opened it', async ({ page }) => {
-    await page.goto('/');
-    const control = destinationNav(page).getByRole('link', { name: 'Projects' });
-    await control.focus();
-    await page.keyboard.press('Enter');
-    await expect(dialogNamed(page, 'Projects')).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(control).toBeFocused();
-  });
-
-  test('closing a technology card returns focus to the technology that opened it', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    await openDestination(page, 'Skills');
-    const skills = dialogNamed(page, 'Skills');
-    await skills.getByRole('button', { name: 'Backend' }).click();
-    const technology = skills.getByRole('button', { name: 'FastAPI', exact: true });
-    await technology.click();
-    await expect(dialogNamed(page, 'FastAPI')).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(dialogNamed(page, 'FastAPI')).toHaveCount(0);
-    await expect(skills).toBeVisible();
-    await expect(technology).toBeFocused();
-  });
-
-  test('the Home control marks the navigation view as current', async ({ page }) => {
-    await page.goto('/');
-    await expect(destinationNav(page).getByRole('link', { name: 'Home' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-  });
-});
 
 test.describe('automated accessibility scans (axe)', () => {
-  for (const path of [
-    '/',
-    '/skills',
-    '/experience',
-    '/projects',
-    '/projects/ragora',
-    '/certifications',
-    '/contact',
-  ]) {
-    test(`no violations at ${path}`, async ({ page }) => {
-      await page.goto(path);
+  for (const stop of STOPS) {
+    test(`no violations at ${stop.path}`, async ({ page }) => {
+      await page.goto(stop.path);
+      await settled(page);
+      await expectAt(page, stop.id);
       await expectNoAxeViolations(page);
     });
   }
 
-  test('no violations with a technology card open', async ({ page }) => {
-    await page.goto('/skills');
-    const skills = dialogNamed(page, 'Skills');
-    await skills.getByRole('button', { name: 'Frontend' }).click();
-    await skills.getByRole('button', { name: 'Next.js', exact: true }).click();
-    await expect(dialogNamed(page, 'Next.js')).toBeVisible();
+  test('no violations with a project card open', async ({ page }) => {
+    await page.goto('/projects');
+    await settled(page);
+    await projectNodes(page).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
     await expectNoAxeViolations(page);
   });
 
-  test('no violations with an Experience card expanded', async ({ page }) => {
+  test('no violations with a role expanded', async ({ page }) => {
     await page.goto('/experience');
-    await dialogNamed(page, 'Experience')
-      .getByRole('button', { name: /Blockchain Developer Intern/ })
-      .click();
+    await settled(page);
+    await page.getByRole('button', { name: 'What I did' }).click();
     await expectNoAxeViolations(page);
   });
 });
 
-test.describe('reduced motion', () => {
+test.describe('keyboard and screen-reader structure', () => {
+  test('Tab starts at the skip link, then the site mark, then the navigation', async ({
+    page,
+    browserName,
+  }) => {
+    // Safari moves Tab only between form controls unless the visitor turns
+    // on "Press Tab to highlight each item"; links are skipped by default.
+    test.skip(browserName === 'webkit', 'WebKit skips links on Tab by default');
+    await page.goto('/');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Janhavi Sonurkar, home' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(
+      page.getByRole('navigation', { name: 'Destinations' }).getByRole('link', { name: 'Home' }),
+    ).toBeFocused();
+  });
+
+  test('the skip link moves focus to the content', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Skip to content' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#abyss-main')).toBeFocused();
+  });
+
+  test('only the current stop is reachable; the others are inert', async ({ page }) => {
+    await page.goto('/skills');
+    await expectAt(page, 'skills');
+    await expect(currentPanel(page)).toHaveCount(1);
+    await expect(page.locator('.abyss-panel[inert]')).toHaveCount(STOPS.length - 1);
+    // An inert panel's controls are out of the accessibility tree.
+    await expect(page.getByRole('button', { name: 'Next role' })).toHaveCount(0);
+  });
+
+  test('the page has one main landmark and one level-one heading', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('main')).toHaveCount(1);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Janhavi Sonurkar');
+  });
+
+  test('the project card is modal: Tab never reaches the page behind it', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName === 'webkit', 'WebKit skips links on Tab by default');
+    await page.goto('/projects');
+    await projectNodes(page).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    for (let i = 0; i < 20; i += 1) {
+      await page.keyboard.press('Tab');
+      // Inside the card, or out in the browser's own controls (body).
+      const outside = await page.evaluate(() => {
+        const active = document.activeElement;
+        return active !== null && active !== document.body && active.closest('dialog') === null;
+      });
+      expect(outside).toBe(false);
+    }
+  });
+});
+
+test.describe('with reduced motion', () => {
   test.use({ reducedMotion: 'reduce' });
 
-  test('all navigation still works with prefers-reduced-motion: reduce', async ({ page }) => {
+  test('every stop is still reachable from the keyboard', async ({ page }) => {
     await page.goto('/');
-    await openDestination(page, 'Projects');
-    await dialogNamed(page, 'Projects')
-      .getByRole('link', { name: /Ragora/ })
-      .click();
-    await expect(dialogNamed(page, 'Ragora')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(dialogNamed(page, 'Projects')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    for (const [index, stop] of STOPS.entries()) {
+      await page.keyboard.press(String(index + 1));
+      await expectAt(page, stop.id);
+    }
   });
 });

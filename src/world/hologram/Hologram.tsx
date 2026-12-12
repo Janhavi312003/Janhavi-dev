@@ -25,7 +25,13 @@ import { Warm } from '../Warm.tsx';
 import { useWarmReady } from '../warmContext.ts';
 import { LAYER, layerMask, SHARED } from '../shared.ts';
 import { SPHERE_RADIUS } from '../sphere/constants.ts';
-import { FORMATION_COUNT, FORMATION_RADIUS, type Formations } from './formations.ts';
+import {
+  FORMATION_COUNT,
+  FORMATION_ORDER,
+  FORMATION_RADIUS,
+  formationAttribute,
+  type Formations,
+} from './formations.ts';
 import { loadFormations } from './loadFormations.ts';
 import { closestPointOnRay, dampToward } from './pointer.ts';
 import { hologramFragmentShader, hologramVertexShader } from './shaders.ts';
@@ -99,12 +105,9 @@ function HologramBody({
   const geometry = useMemo(() => {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(formations.web, 3));
-    g.setAttribute('aWeb', new BufferAttribute(formations.web, 3));
-    g.setAttribute('aChain', new BufferAttribute(formations.chain, 3));
-    g.setAttribute('aAtom', new BufferAttribute(formations.atom, 3));
-    g.setAttribute('aCode', new BufferAttribute(formations.code, 3));
-    g.setAttribute('aArmillary', new BufferAttribute(formations.armillary, 3));
-    g.setAttribute('aKnot', new BufferAttribute(formations.knot, 3));
+    for (const name of FORMATION_ORDER) {
+      g.setAttribute(formationAttribute(name), new BufferAttribute(formations[name], 3));
+    }
     g.setAttribute('aScatter', new BufferAttribute(formations.scatter, 3));
     g.setAttribute('aSeed', new BufferAttribute(formations.seeds, 1));
     g.setAttribute('aNode', new BufferAttribute(formations.nodes, 1));

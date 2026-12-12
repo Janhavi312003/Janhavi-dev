@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { HOLOGRAM_PARTICLES } from '../../src/config/rendering.ts';
-import { layer, luminance, sphereOnScreen } from './scene-helpers.ts';
+import { layer, luminance, requireScene, sceneOnly, sphereOnScreen } from './scene-helpers.ts';
 
 test.describe('hologram (INTERACTIONS §3)', () => {
   test('assembles from scattered particles on first load, then morphs continuously', async ({
     page,
   }) => {
     await page.goto('/');
+    await requireScene(page);
     await expect(layer(page)).toHaveAttribute('data-hologram-stage', 'assembling', {
       timeout: 15_000,
     });
@@ -17,6 +18,7 @@ test.describe('hologram (INTERACTIONS §3)', () => {
 
   test('draws the particle count for the current rendering profile', async ({ page }) => {
     await page.goto('/');
+    await requireScene(page);
     await expect(layer(page)).toHaveAttribute('data-hologram-particles', /\d+/, {
       timeout: 15_000,
     });
@@ -30,9 +32,11 @@ test.describe('hologram (INTERACTIONS §3)', () => {
 
   test('is visible inside the sphere', async ({ page }) => {
     await page.goto('/');
+    await requireScene(page);
     await expect(layer(page)).toHaveAttribute('data-hologram-stage', 'morphing', {
       timeout: 15_000,
     });
+    await sceneOnly(page);
     const { cx, cy, r } = await sphereOnScreen(page);
     const [inside = 0, corner = 0] = await luminance(page, [
       { x: cx - r * 0.35, y: cy - r * 0.35, w: r * 0.7, h: r * 0.7 },
@@ -45,6 +49,7 @@ test.describe('hologram (INTERACTIONS §3)', () => {
     page,
   }) => {
     await page.goto('/');
+    await requireScene(page);
     await expect(layer(page)).toHaveAttribute('data-hologram-stage', 'morphing', {
       timeout: 15_000,
     });
@@ -61,6 +66,7 @@ test.describe('hologram (INTERACTIONS §3)', () => {
 
     test('shows a static, fully formed neural web and ignores the pointer', async ({ page }) => {
       await page.goto('/');
+      await requireScene(page);
       await expect(layer(page)).toHaveAttribute('data-hologram-stage', 'static', {
         timeout: 15_000,
       });
@@ -79,9 +85,11 @@ test.describe('glass sphere (DESIGN_SYSTEM §3)', () => {
     // Several full-page screenshots of the scene: slow under software rendering.
     test.slow();
     await page.goto('/');
+    await requireScene(page);
     await expect(layer(page)).toHaveAttribute('data-hologram-stage', 'morphing', {
       timeout: 15_000,
     });
+    await sceneOnly(page);
     const { cx, cy, r } = await sphereOnScreen(page);
     // Thin bands just inside the silhouette, outside the hologram's radius.
     const edges = [

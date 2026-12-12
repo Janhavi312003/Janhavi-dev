@@ -1,37 +1,39 @@
 import { expect, test } from '@playwright/test';
-import { dialogNamed, pathOf } from './helpers.ts';
+import { currentPanel, expectAt, HOME_TITLE, pathOf, STOPS } from './helpers.ts';
 
-test('an unknown path redirects to Home', async ({ page }) => {
+// Every stop has its own address, and the address alone decides where the
+// journey starts (D-024).
+
+for (const stop of STOPS) {
+  test(`a deep link to ${stop.path} starts at ${stop.label}`, async ({ page }) => {
+    await page.goto(stop.path);
+    await expectAt(page, stop.id);
+    await expect(
+      currentPanel(page).getByRole('heading', { name: stop.heading, exact: true }),
+    ).toBeVisible();
+  });
+}
+
+test('an unknown path starts at Home and corrects the address', async ({ page }) => {
   await page.goto('/nowhere');
   await expect.poll(() => pathOf(page)).toBe('/');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(currentPanel(page)).toHaveAttribute('data-panel', 'home');
+  await expect(page).toHaveTitle(HOME_TITLE);
 });
 
-test('an unknown project redirects to Projects', async ({ page }) => {
-  await page.goto('/projects/not-a-project');
-  await expect.poll(() => pathOf(page)).toBe('/projects');
-  await expect(dialogNamed(page, 'Projects')).toBeVisible();
-});
-
-test('each destination has a shareable URL', async ({ page }) => {
-  for (const [path, name] of [
-    ['/skills', 'Skills'],
-    ['/experience', 'Experience'],
-    ['/projects', 'Projects'],
-    ['/certifications', 'Certifications'],
-    ['/contact', 'Contact'],
-    ['/projects/agrichain', 'AgriChain'],
-  ] as const) {
-    await page.goto(path);
-    await expect(dialogNamed(page, name)).toBeVisible();
-  }
+test('a trailing slash still finds the stop', async ({ page }) => {
+  await page.goto('/contact/');
+  await expect(currentPanel(page)).toHaveAttribute('data-panel', 'contact');
 });
 
 test('the HTML interface works without the 3D layer (it is the full fallback)', async ({
   page,
 }) => {
   await page.route('**/SceneRoot-*.js', (route) => route.abort());
-  await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Janhavi Sonurkar' })).toBeVisible();
-  await expect(page.locator('canvas')).toHaveCount(0);
+  await page.goto('/experience');
+  await expect(page.locator('[data-scene-layer] canvas')).toHaveCount(0);
+  await expectAt(page, 'experience');
+  await expect(
+    currentPanel(page).getByRole('heading', { name: 'Work & milestones' }),
+  ).toBeVisible();
 });

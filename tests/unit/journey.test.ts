@@ -10,12 +10,12 @@ import {
 } from '../../src/abyss/journey.ts';
 
 describe('journey stops', () => {
-  it('has the six destinations in the approved order (D-025; Career per D-039)', () => {
+  it('has the six destinations in the approved order (D-025; Career per D-039; Projects before Experience per D-055)', () => {
     expect(STOPS.map((s) => s.id)).toEqual([
       'home',
       'skills',
-      'experience',
       'projects',
+      'experience',
       'career',
       'contact',
     ]);
@@ -29,7 +29,8 @@ describe('journey stops', () => {
   });
 
   it('maps paths to stops, with unknown paths falling back to home', () => {
-    expect(indexForPath('/projects')).toBe(3);
+    expect(indexForPath('/projects')).toBe(2);
+    expect(indexForPath('/experience')).toBe(3);
     expect(indexForPath('/contact/')).toBe(5);
     expect(indexForPath('/nowhere')).toBe(0);
   });

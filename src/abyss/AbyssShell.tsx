@@ -1,4 +1,5 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
+import { markOnce } from '../engine/metrics.ts';
 import { useReducedMotion } from '../state/motion.ts';
 import { useRenderState } from '../state/render.ts';
 import {
@@ -9,6 +10,7 @@ import {
   LAST,
   panelVisibility,
   STOPS,
+  stopIndex,
   useJourney,
 } from './journey.ts';
 import {
@@ -49,6 +51,11 @@ export function AbyssShell() {
   const header = useRef<HTMLElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const hasArrived = useRef(false);
+
+  // Time to first useful visual: the HTML interface has rendered.
+  useEffect(() => {
+    markOnce('ui-first-render');
+  }, []);
 
   // Progress changes every frame while travelling: write it straight to the
   // DOM instead of re-rendering React.
@@ -110,8 +117,11 @@ export function AbyssShell() {
       else window.history.replaceState(window.history.state, '', stop.path);
     }
     hasArrived.current = true;
+    // Home matches index.html's title (D-050).
     document.title =
-      arrived === 0 ? `${OWNER_NAME} · Portfolio` : `${PANELS[stop.id].heading} · ${OWNER_NAME}`;
+      arrived === 0
+        ? `${OWNER_NAME} — ${PANELS.home.role ?? 'Portfolio'}`
+        : `${PANELS[stop.id].heading} · ${OWNER_NAME}`;
   }, [arrived]);
 
   // Back and Forward travel to the destination in the address.
@@ -138,6 +148,12 @@ export function AbyssShell() {
         Skip to content
       </a>
 
+      {/* The site mark links Home (owner, 2026-12-11; D-055). */}
+      <a className="abyss-brand" href="/" onClick={go(0)} aria-label={`${OWNER_NAME}, home`}>
+        <Lotus />
+        <span className="abyss-brand-name">{OWNER_NAME}</span>
+      </a>
+
       <header className="abyss-top" ref={header} data-hidden="true">
         <nav aria-label="Destinations" className="abyss-nav">
           <div className="abyss-track" aria-hidden="true">
@@ -159,9 +175,13 @@ export function AbyssShell() {
                   href={stop.path}
                   className="abyss-node"
                   aria-current={index === nearest ? 'page' : undefined}
+                  data-state={index < nearest ? 'passed' : index === nearest ? 'current' : 'ahead'}
                   onClick={go(index)}
                 >
-                  <span className="abyss-node-dot" aria-hidden="true" />
+                  <span className="abyss-node-dot" aria-hidden="true">
+                    <span className="abyss-node-ring" />
+                    <span className="abyss-node-core" />
+                  </span>
                   <span className="abyss-node-label">{PANELS[stop.id].short}</span>
                 </a>
               </li>
@@ -211,7 +231,11 @@ export function AbyssShell() {
                 ) : null}
                 {index === 0 ? (
                   <div className="abyss-actions">
-                    <a href="/projects" className="abyss-button" onClick={go(3)}>
+                    <a
+                      href="/projects"
+                      className="abyss-button"
+                      onClick={go(stopIndex('projects'))}
+                    >
                       Explore the work
                       <Arrow direction="down" />
                     </a>
@@ -254,6 +278,27 @@ export function AbyssShell() {
 }
 
 const SPARKS = [0, 1, 2, 3, 4] as const;
+
+/** The lotus on the waterline: five petals and the line of the water. */
+function Lotus() {
+  return (
+    <svg
+      className="abyss-lotus"
+      viewBox="0 0 32 24"
+      width="30"
+      height="22"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M16 2.5C19.2 6.5 19.6 12 16 17 12.4 12 12.8 6.5 16 2.5Z" />
+      <path d="M15.2 17C10.8 15.6 8.4 11.8 8.6 7.4 11.8 8.4 14.2 11.6 15.2 17Z" />
+      <path d="M16.8 17C21.2 15.6 23.6 11.8 23.4 7.4 20.2 8.4 17.8 11.6 16.8 17Z" />
+      <path d="M15 17.6C9.6 18.2 5 16.2 2.4 12.6 6.6 11.9 11.4 13.8 15 17.6Z" />
+      <path d="M17 17.6C22.4 18.2 27 16.2 29.6 12.6 25.4 11.9 20.6 13.8 17 17.6Z" />
+      <path className="abyss-lotus-water" d="M6 21.2H26" />
+    </svg>
+  );
+}
 
 function Arrow({ direction }: { readonly direction: 'down' | 'up-right' }) {
   return (

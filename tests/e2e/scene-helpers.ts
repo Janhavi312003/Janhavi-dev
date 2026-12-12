@@ -1,6 +1,26 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 export const layer = (page: Page) => page.locator('[data-scene-layer]');
+
+/**
+ * Skips the test where the browser gives it no WebGL scene (headless engines
+ * without a GPU path): these tests measure the 3D scene itself.
+ */
+export async function requireScene(page: Page) {
+  await expect(layer(page)).toHaveAttribute('data-render-status', /running|fallback|unavailable/, {
+    timeout: 30_000,
+  });
+  const status = await layer(page).getAttribute('data-render-status');
+  test.skip(status !== 'running', `no WebGL scene in this browser (status ${String(status)})`);
+}
+
+/** Hide the HTML layer and the pointer effects so screenshots show the scene alone. */
+export async function sceneOnly(page: Page) {
+  await page.addStyleTag({
+    content:
+      '.abyss, .abyss-pointer-motes, .abyss-cursor, .abyss-cursor-dot { visibility: hidden !important; }',
+  });
+}
 
 export async function sphereOnScreen(page: Page) {
   await expect(layer(page)).toHaveAttribute('data-sphere-screen', /\d/, { timeout: 15_000 });

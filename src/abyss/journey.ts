@@ -53,23 +53,27 @@ export const STOPS: readonly Stop[] = [
     path: '/skills',
     camera: [-1.6, 0.5, -5.2],
     target: [0.9, -0.3, -11],
+    // Keeps left of the crystal cluster on the way to Projects.
+    via: [[-2.1, 0.65, -10.3]],
+    centred: true,
+  },
+  // Projects comes before Experience (owner, 2026-12-11; D-055). The two
+  // places traded positions along the cave; each keeps its own framing.
+  {
+    id: 'projects',
+    label: 'Projects',
+    path: '/projects',
+    camera: [-0.6, 0.5, -12.5],
+    target: [1.4, 0.4, -20.5],
+    via: [[-1.9, 0.8, -19.5]],
     centred: true,
   },
   {
     id: 'experience',
     label: 'Experience',
     path: '/experience',
-    camera: [-1.8, 0.7, -13.5],
-    target: [1.1, -0.7, -20.5],
-  },
-  {
-    id: 'projects',
-    label: 'Projects',
-    path: '/projects',
-    camera: [-0.6, 0.5, -20.5],
-    target: [1.4, 0.4, -28.5],
-    via: [[-1.9, 0.8, -27.5]],
-    centred: true,
+    camera: [-1.8, 0.7, -21.5],
+    target: [1.1, -0.7, -28.5],
   },
   {
     id: 'career',
@@ -88,6 +92,9 @@ export const STOPS: readonly Stop[] = [
 ];
 
 export const LAST = STOPS.length - 1;
+
+/** Index of a destination in the route. */
+export const stopIndex = (id: StopId): number => STOPS.findIndex((stop) => stop.id === id);
 
 /** Signed camera speed in stops per second (written by the camera each frame). */
 export const travel = { velocity: 0 };
@@ -154,7 +161,18 @@ export interface Pose {
 export const NARROW_ASPECT = 0.9;
 
 /** Wide screens: the subject sits this far right of centre, beside the text. */
-const SIDE_SHIFT = -0.17;
+export const SIDE_SHIFT = -0.17;
+
+/** Portrait: how far below the subject the camera looks, per unit of distance. */
+export const LOOK_BELOW = 0.1;
+
+/**
+ * Portrait: how much further back the camera stands than on a wide screen,
+ * so the subject fits the band between the navigation and the panel.
+ */
+export function portraitBack(aspect: number): number {
+  return 1 + (NARROW_ASPECT - aspect) * 1.6;
+}
 
 /**
  * How centred the framing is at a point of the journey: 1 at a centred stop,
@@ -178,7 +196,7 @@ export function poseAt(progress: number, aspect: number): Pose {
   // Portrait: stand further back along the line of sight so the subject fits
   // the band between the navigation and the panel, and look below it so it
   // sits in the upper part of the screen.
-  const back = 1 + (NARROW_ASPECT - aspect) * 1.6;
+  const back = portraitBack(aspect);
   const position: [number, number, number] = [
     target[0] + (camera[0] - target[0]) * back,
     target[1] + (camera[1] - target[1]) * back,
@@ -189,7 +207,11 @@ export function poseAt(progress: number, aspect: number): Pose {
     position[1] - target[1],
     position[2] - target[2],
   );
-  return { position, target: [target[0], target[1] - distance * 0.1, target[2]], shift: 0 };
+  return {
+    position,
+    target: [target[0], target[1] - distance * LOOK_BELOW, target[2]],
+    shift: 0,
+  };
 }
 
 /**

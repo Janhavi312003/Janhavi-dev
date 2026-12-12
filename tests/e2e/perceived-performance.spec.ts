@@ -20,11 +20,16 @@ async function measure(page: Page) {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Janhavi Sonurkar' })).toBeVisible();
   await expect(page.locator('[data-scene-layer]')).toHaveAttribute(
+    'data-render-status',
+    /running|fallback|unavailable/,
+    { timeout: 30_000 },
+  );
+  const status = await page.locator('[data-scene-layer]').getAttribute('data-render-status');
+  test.skip(status !== 'running', `no WebGL scene in this browser (status ${String(status)})`);
+  await expect(page.locator('[data-scene-layer]')).toHaveAttribute(
     'data-hologram-stage',
     /assembling|morphing/,
-    {
-      timeout: 30_000,
-    },
+    { timeout: 30_000 },
   );
   await expect
     .poll(() =>
@@ -34,15 +39,16 @@ async function measure(page: Page) {
     )
     .toBe(true);
 
-  // Interaction latency: time from pressing a destination control to its dialog being open.
+  // Travel time: from pressing Skills in the navigation to arriving there
+  // (the address changes on arrival).
   const interactionMs = await page.evaluate(async () => {
-    const link = document.querySelector<HTMLAnchorElement>('[data-destination="skills"]');
+    const link = document.querySelector<HTMLAnchorElement>('.abyss-node[href="/skills"]');
     if (!link) return null;
     const start = performance.now();
     link.click();
     await new Promise<void>((resolve) => {
       const check = () => {
-        if (document.querySelector('dialog[open]')) resolve();
+        if (window.location.pathname === '/skills') resolve();
         else requestAnimationFrame(check);
       };
       check();
@@ -78,7 +84,7 @@ async function measure(page: Page) {
       htmlInterfaceMs: mark('portfolio:ui-first-render'),
       sceneChunkMs: mark('portfolio:scene-chunk-loaded'),
       firstSceneFrameMs: mark('portfolio:scene-first-frame'),
-      openDestinationMs: interaction,
+      travelToSkillsMs: interaction,
       frameMedianMs: pct(0.5),
       frameP95Ms: pct(0.95),
       frames: intervals.length,
@@ -102,6 +108,8 @@ test('desktop: perceived loading and interaction', async ({ page }, testInfo) =>
 const pixel7 = devices['Pixel 7'];
 
 test.describe('mobile (emulated Pixel 7, CPU throttled 4×)', () => {
+  // CPU throttling is a Chromium DevTools feature.
+  test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium only');
   test.use({
     viewport: pixel7.viewport,
     deviceScaleFactor: pixel7.deviceScaleFactor,

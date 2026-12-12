@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { buildFormations } from './formations.ts';
+import { buildFormations, FORMATION_ORDER } from './formations.ts';
 
 /**
  * Generates the hologram formations off the main thread so the HTML
@@ -9,12 +9,7 @@ self.onmessage = (event: MessageEvent<{ count: number; seed: number }>) => {
   const { count, seed } = event.data;
   const formations = buildFormations(count, seed);
   const buffers = [
-    formations.web.buffer,
-    formations.chain.buffer,
-    formations.atom.buffer,
-    formations.code.buffer,
-    formations.armillary.buffer,
-    formations.knot.buffer,
+    ...FORMATION_ORDER.map((name) => formations[name].buffer),
     formations.scatter.buffer,
     formations.seeds.buffer,
     formations.nodes.buffer,

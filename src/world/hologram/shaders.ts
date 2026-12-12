@@ -1,21 +1,30 @@
 /**
  * Hologram particle shaders (approach A, ARCHITECTURE §8): each particle
- * blends between its six procedurally generated targets on the GPU. The
- * CPU only updates a handful of uniforms per frame.
+ * blends between its procedurally generated targets (FORMATION_ORDER) on the
+ * GPU. The CPU only updates a handful of uniforms per frame.
  */
 
+import { FORMATION_COUNT, FORMATION_ORDER, formationAttribute } from './formations.ts';
+
+/** The cycle's length as a GLSL float (ten figures since D-054). */
+const CYCLE = FORMATION_COUNT.toFixed(1);
+
+/** One target attribute per formation, in cycle order (aWeb, aLotus, ...). */
+const ATTRIBUTES = FORMATION_ORDER.map(formationAttribute);
+const DECLARATIONS = ATTRIBUTES.map((name) => `attribute vec3 ${name};`).join('\n  ');
+const LAST = ATTRIBUTES[ATTRIBUTES.length - 1] ?? 'aWeb';
+const BRANCHES = [
+  ...ATTRIBUTES.slice(0, -1).map((name, index) => `if (k < ${String(index)}.5) return ${name};`),
+  `return ${LAST};`,
+].join('\n    ');
+
 export const hologramVertexShader = /* glsl */ `
-  attribute vec3 aWeb;
-  attribute vec3 aChain;
-  attribute vec3 aAtom;
-  attribute vec3 aCode;
-  attribute vec3 aArmillary;
-  attribute vec3 aKnot;
+  ${DECLARATIONS}
   attribute vec3 aScatter;
   attribute float aSeed;
   attribute float aNode;
 
-  uniform float uPhase;          // 0..6: web -> chain -> atom -> code -> armillary -> knot -> web
+  uniform float uPhase;          // 0..FORMATION_COUNT, through FORMATION_ORDER and back to the web
   uniform float uAssembly;       // 0..1 first-load assembly
   uniform float uTime;           // seconds, for organic drift
   uniform float uDrift;          // 0 under reduced motion
@@ -33,19 +42,14 @@ export const hologramVertexShader = /* glsl */ `
   const float STAGGER = 0.35;
 
   vec3 formation(float index) {
-    float k = mod(index, 6.0);
-    if (k < 0.5) return aWeb;
-    if (k < 1.5) return aChain;
-    if (k < 2.5) return aAtom;
-    if (k < 3.5) return aCode;
-    if (k < 4.5) return aArmillary;
-    return aKnot;
+    float k = mod(index, ${CYCLE});
+    ${BRANCHES}
   }
 
   float webWeight(float segment, float t) {
-    float k = mod(segment, 6.0);
+    float k = mod(segment, ${CYCLE});
     if (k < 0.5) return 1.0 - t;   // leaving the web
-    if (k > 4.5) return t;         // returning to the web
+    if (k > ${CYCLE} - 1.5) return t; // returning to the web
     return 0.0;
   }
 

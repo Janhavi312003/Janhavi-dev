@@ -10,6 +10,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../config/palette.ts';
 import { addLight } from '../../world/blending.ts';
 import { glslCommon } from '../../world/environment/glsl.ts';
+import { rockNoiseGlsl, rockNoiseUniform } from '../../world/environment/rockNoise.ts';
 import { SHARED } from '../../world/shared.ts';
 
 /**
@@ -36,11 +37,18 @@ const worldVertex = /* glsl */ `
 const header = /* glsl */ `
   uniform float uTime;
   uniform float uCaustics;
+  uniform float uAppear;
   varying vec3 vWorld;
   varying vec3 vNormalW;
   varying vec3 vLocal;
   varying vec2 vUv;
   ${glslCommon}
+  // A place drawn only on the final approach rises out of the water as it
+  // comes into range (uAppear 0 to 1, set by Places.tsx) instead of
+  // switching on in one frame.
+  vec3 emerge(vec3 col, vec3 worldPos) {
+    return mix(cavernBackdrop(normalize(worldPos - cameraPosition)), col, uAppear);
+  }
 `;
 
 /**
@@ -54,6 +62,7 @@ export function stoneMaterial(light: Vector3, lightStrength: number, smooth = 0)
     vertexShader: worldVertex,
     fragmentShader: /* glsl */ `
       ${header}
+      ${rockNoiseGlsl}
       uniform vec3 uLight;
       uniform float uLightStrength;
       uniform float uSmooth;
@@ -61,17 +70,17 @@ export function stoneMaterial(light: Vector3, lightStrength: number, smooth = 0)
         vec3 n0 = normalize(vNormalW);
         float detail = 1.0 - uSmooth * 0.8;
         // Bump from noise on three planes at two scales (no UVs needed on
-        // lumpy rock; no loops, which compile slowly on some drivers).
+        // lumpy rock). rnoise reads a texture: quick to compile (D-049).
         vec3 bump = vec3(
-          noise2(vWorld.yz * 2.4) * 0.65 + noise2(vWorld.yz * 7.1) * 0.35,
-          noise2(vWorld.xz * 2.4 + 5.2) * 0.65 + noise2(vWorld.xz * 7.1 + 1.3) * 0.35,
-          noise2(vWorld.xy * 2.4 + 9.1) * 0.65 + noise2(vWorld.xy * 7.1 + 4.7) * 0.35
+          rnoise(vWorld.yz * 2.4) * 0.65 + rnoise(vWorld.yz * 7.1) * 0.35,
+          rnoise(vWorld.xz * 2.4 + 5.2) * 0.65 + rnoise(vWorld.xz * 7.1 + 1.3) * 0.35,
+          rnoise(vWorld.xy * 2.4 + 9.1) * 0.65 + rnoise(vWorld.xy * 7.1 + 4.7) * 0.35
         ) - 0.5;
         vec3 n = normalize(n0 + bump * 1.1 * detail);
         float up = clamp(n.y, 0.0, 1.0);
 
-        float big = fbm2(vWorld.xz * 0.9 + vWorld.y * 0.8);
-        float fine = noise2(vWorld.xz * 9.0 + vWorld.y * 7.0);
+        float big = rfbm(vWorld.xz * 0.9 + vWorld.y * 0.8);
+        float fine = rnoise(vWorld.xz * 9.0 + vWorld.y * 7.0);
         // Low noise values are crevices: they keep the light out.
         float cavity = mix(1.0, smoothstep(0.18, 0.62, big), detail);
 
@@ -92,9 +101,9 @@ export function stoneMaterial(light: Vector3, lightStrength: number, smooth = 0)
         float lambert = max(dot(n, toLight / d), 0.0);
         col += C_CYAN * uLightStrength * 0.55 * lambert * cavity / (1.0 + d * d * 1.6);
         // Caustics on upward faces.
-        float c = caustics(vWorld.xz * 0.9, uTime);
+        float c = rcaustics(vWorld.xz * 0.9, uTime);
         col += R_SUN * c * up * up * 0.2 * uCaustics * cavity;
-        gl_FragColor = vec4(applyHaze(col, vWorld), 1.0);
+        gl_FragColor = vec4(emerge(applyHaze(col, vWorld), vWorld), 1.0);
         #include <colorspace_fragment>
       }
     `,
@@ -104,6 +113,8 @@ export function stoneMaterial(light: Vector3, lightStrength: number, smooth = 0)
       uLight: { value: light },
       uLightStrength: { value: lightStrength },
       uSmooth: { value: smooth },
+      uAppear: { value: 1 },
+      uRockNoise: rockNoiseUniform(),
     },
   });
 }
@@ -133,7 +144,7 @@ export function crystalMaterial(height: number, phase: number): ShaderMaterial {
         vec3 body = seen * tint * 0.6 + C_CYAN * pow(h, 5.0) * 0.32 * pulse;
         float glint = pow(max(dot(reflect(-v, n), SUN_DIR), 0.0), 48.0);
         vec3 col = mix(body, mirrored, fresnel) + R_SUN * glint * 0.7;
-        gl_FragColor = vec4(applyHaze(col, vWorld), 1.0);
+        gl_FragColor = vec4(emerge(applyHaze(col, vWorld), vWorld), 1.0);
         #include <colorspace_fragment>
       }
     `,
@@ -142,6 +153,7 @@ export function crystalMaterial(height: number, phase: number): ShaderMaterial {
       uCaustics: SHARED.uCaustics,
       uHeight: { value: height },
       uPhase: { value: phase },
+      uAppear: { value: 1 },
     },
   });
 }
@@ -170,7 +182,7 @@ export function glowTubeMaterial(
           // Ends of the tube dissolve.
           float along = mix(vUv.y, vUv.x, uAlongX);
           float ends = smoothstep(0.0, 0.08, along) * smoothstep(1.0, 0.85, along);
-          gl_FragColor = vec4(uColour * core * uStrength * fade * ends, 1.0);
+          gl_FragColor = vec4(uColour * core * uStrength * fade * ends * uAppear, 1.0);
           #include <colorspace_fragment>
         }
       `,
@@ -180,6 +192,7 @@ export function glowTubeMaterial(
         uStrength: { value: strength },
         uColour: { value: new Color(colour) },
         uAlongX: { value: alongX ? 1 : 0 },
+        uAppear: { value: 1 },
       },
     }),
   );
@@ -203,6 +216,7 @@ export function glowPointsMaterial(strength: number): ShaderMaterial {
       `,
       fragmentShader: /* glsl */ `
         uniform float uStrength;
+        uniform float uAppear;
         uniform vec3 uColour;
         varying float vFade;
         void main() {
@@ -210,7 +224,7 @@ export function glowPointsMaterial(strength: number): ShaderMaterial {
           // A small bright core with a faint falloff, like light in water,
           // rather than a large even disc.
           float glow = (exp(-d * d * 22.0) * 0.8 + exp(-d * d * 4.0) * 0.18) * (1.0 - smoothstep(0.7, 1.0, d));
-          gl_FragColor = vec4(uColour * glow * uStrength * vFade, 1.0);
+          gl_FragColor = vec4(uColour * glow * uStrength * vFade * uAppear, 1.0);
           #include <colorspace_fragment>
         }
       `,
@@ -219,6 +233,7 @@ export function glowPointsMaterial(strength: number): ShaderMaterial {
         uPassScale: SHARED.uPassScale,
         uStrength: { value: strength },
         uColour: { value: new Color(PALETTE.cyan) },
+        uAppear: { value: 1 },
       },
     }),
   );
@@ -241,15 +256,20 @@ export function networkLineMaterial(strength: number): ShaderMaterial {
       `,
       fragmentShader: /* glsl */ `
         uniform float uStrength;
+        uniform float uAppear;
         uniform vec3 uColour;
         varying float vAlpha;
         varying float vFade;
         void main() {
-          gl_FragColor = vec4(uColour * vAlpha * uStrength * vFade, 1.0);
+          gl_FragColor = vec4(uColour * vAlpha * uStrength * vFade * uAppear, 1.0);
           #include <colorspace_fragment>
         }
       `,
-      uniforms: { uStrength: { value: strength }, uColour: { value: new Color(PALETTE.cyan) } },
+      uniforms: {
+        uStrength: { value: strength },
+        uColour: { value: new Color(PALETTE.cyan) },
+        uAppear: { value: 1 },
+      },
     }),
   );
 }

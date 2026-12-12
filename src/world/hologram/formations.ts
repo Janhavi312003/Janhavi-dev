@@ -2,10 +2,14 @@
  * Procedurally generated target formations for the hologram (ARCHITECTURE §8,
  * approach A): a neural web (BLUEPRINT §4), three that speak to the owner's
  * work (D-042): a chain of blocks (Web3), a </> code mark (development) and a
- * torus knot (engineering), and two scientific instruments (owner,
- * 2026-12-07: "a scientific figure inside the sphere"): an atomic orbital
- * model and an armillary sphere with measurement ticks. Original figures in
- * the spirit of a lab hologram, not copied from any film or product.
+ * torus knot (engineering), two scientific instruments (owner, 2026-12-07:
+ * "a scientific figure inside the sphere"): an atomic orbital model and an
+ * armillary sphere with measurement ticks, and a lotus on its leaf (owner,
+ * 2026-12-10: "add the lotus figure"; D-053), which follows the web. Three
+ * more (owner, 2026-12-11: "add some more hologram images", D-054): a dotted
+ * globe with arcs between places (networks), a DNA double helix (science) and
+ * a three-layer stack (full-stack work). Original figures in the spirit of a
+ * lab hologram, not copied from any film, product or portfolio.
  *
  * Every formation is a layout for the same particles (index-stable), so the
  * shader blends particle i between formations. Particles are paired by
@@ -16,17 +20,32 @@
 /** Particles stay inside this radius; the glass sphere is slightly larger. */
 export const FORMATION_RADIUS = 1.08;
 
-/** The cycle order; the shader and timeline follow it (FORMATION_COUNT). */
-export const FORMATION_ORDER = ['web', 'chain', 'atom', 'code', 'armillary', 'knot'] as const;
+/**
+ * The cycle order; the shader, the geometry, the worker and the timeline all
+ * follow it. Round figures are kept apart so neighbours read differently.
+ */
+export const FORMATION_ORDER = [
+  'web',
+  'lotus',
+  'globe',
+  'chain',
+  'atom',
+  'helix',
+  'code',
+  'stack',
+  'armillary',
+  'knot',
+] as const;
 export const FORMATION_COUNT = FORMATION_ORDER.length;
 
-export interface Formations {
-  readonly web: Float32Array;
-  readonly chain: Float32Array;
-  readonly atom: Float32Array;
-  readonly code: Float32Array;
-  readonly armillary: Float32Array;
-  readonly knot: Float32Array;
+export type FormationName = (typeof FORMATION_ORDER)[number];
+
+/** The vertex attribute that carries a formation's targets: web -> aWeb. */
+export function formationAttribute(name: FormationName): string {
+  return `a${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
+export type Formations = Readonly<Record<FormationName, Float32Array>> & {
   /** Scattered start positions for the first-load assembly. */
   readonly scatter: Float32Array;
   /** 0..1 per particle: varies size, colour and departure time. */
@@ -35,7 +54,7 @@ export interface Formations {
   readonly nodes: Float32Array;
   /** Filament segments between web nodes: [x1, y1, z1, x2, y2, z2, ...]. */
   readonly filaments: Float32Array;
-}
+};
 
 type Vec3 = [number, number, number];
 
@@ -416,6 +435,364 @@ function torusKnot(count: number, random: () => number): Vec3[] {
   return points;
 }
 
+// ---------------------------------------------------------------- lotus
+
+/** Height of the lotus's leaf, the disc of light the flower rests on. */
+export const LOTUS_LEAF_Y = -0.22;
+const LOTUS_BASE_Y = LOTUS_LEAF_Y + 0.1;
+const LOTUS_LEAF_RADIUS = 0.82;
+
+interface PetalRing {
+  readonly petals: number;
+  /** Azimuth of the first petal (radians). */
+  readonly offset: number;
+  /** Lean from upright at the base (radians); `bend` adds to it toward the tip. */
+  readonly tilt: number;
+  readonly bend: number;
+  readonly length: number;
+  readonly width: number;
+  /** Distance of the petal's base from the axis. */
+  readonly base: number;
+  /** How far the edges curl in toward the axis. */
+  readonly cup: number;
+}
+
+/** Inner petals nearly closed round the seed pod; outer ones opening wide. */
+const LOTUS_RINGS: readonly PetalRing[] = [
+  {
+    petals: 4,
+    offset: 0.4,
+    tilt: 0.18,
+    bend: -0.12,
+    length: 0.62,
+    width: 0.17,
+    base: 0.05,
+    cup: 0.07,
+  },
+  {
+    petals: 6,
+    offset: 0,
+    tilt: 0.58,
+    bend: 0.04,
+    length: 0.66,
+    width: 0.21,
+    base: 0.09,
+    cup: 0.08,
+  },
+  {
+    petals: 8,
+    offset: Math.PI / 8,
+    tilt: 1.08,
+    bend: 0.16,
+    length: 0.58,
+    width: 0.2,
+    base: 0.13,
+    cup: 0.07,
+  },
+];
+
+/** A point on a petal: u runs base (0) to tip (1), v edge (-1) to edge (1). */
+function petalPoint(ring: PetalRing, phi: number, u: number, v: number): Vec3 {
+  const lean = ring.tilt + ring.bend * u * 0.5; // mean lean from the base to u
+  const angle = ring.tilt + ring.bend * u; // lean at u
+  const reach = ring.length * u;
+  // Widest past the middle, pointed at the tip, narrow at the base.
+  const shape = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.8)), 0.75);
+  const across = ring.width * shape * v;
+  // Edges curl toward the axis, so each petal reads as a cupped bowl.
+  const curl = ring.cup * v * v * shape;
+  const r = ring.base + reach * Math.sin(lean) - Math.cos(angle) * curl;
+  const y = LOTUS_BASE_Y + reach * Math.cos(lean) + Math.sin(angle) * curl;
+  const c = Math.cos(phi);
+  const s = Math.sin(phi);
+  return [c * r - s * across, y, s * r + c * across];
+}
+
+/**
+ * A lotus open on its leaf, drawn in strokes of light like the other figures:
+ * three rings of petals (outlines brightest, a midrib and a faint fill), a
+ * seed pod ringed with stamens, a round leaf with veins, and a faint stem.
+ * It uses its own random stream, so adding it leaves the other figures as
+ * they were.
+ */
+function lotusFlower(count: number, random: () => number): Vec3[] {
+  const weights = LOTUS_RINGS.map((ring) => ring.petals * ring.length);
+  const weightSum = weights.reduce((sum, w) => sum + w, 0);
+  const thin = (p: Vec3, spread: number): Vec3 =>
+    clampToRadius([
+      p[0] + gaussian(random) * spread,
+      p[1] + gaussian(random) * spread,
+      p[2] + gaussian(random) * spread,
+    ]);
+  const points: Vec3[] = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const pick = random();
+    if (pick < 0.72) {
+      // Petals: mostly outlines, so each petal reads as a stroke of light.
+      let w = random() * weightSum;
+      let index = 0;
+      for (; index < LOTUS_RINGS.length - 1; index += 1) {
+        w -= weights[index] ?? 0;
+        if (w <= 0) break;
+      }
+      const ring = LOTUS_RINGS[index] ?? LOTUS_RINGS[0];
+      if (!ring) continue;
+      const k = Math.floor(random() * ring.petals);
+      const phi = ring.offset + (k / ring.petals) * Math.PI * 2 + (random() - 0.5) * 0.04;
+      const part = random();
+      if (part < 0.72) {
+        // Outlines start just above the base, where all the petals meet, so
+        // the heart of the flower does not burn into one bright knot.
+        const u = 0.12 + random() * 0.88;
+        points.push(thin(petalPoint(ring, phi, u, random() < 0.5 ? -1 : 1), 0.006));
+      } else if (part < 0.8) {
+        points.push(thin(petalPoint(ring, phi, 0.05 + random() * 0.85, 0), 0.005));
+      } else {
+        points.push(thin(petalPoint(ring, phi, Math.sqrt(random()), random() * 2 - 1), 0.004));
+      }
+    } else if (pick < 0.79) {
+      // Seed pod (a flat top with seed dots) and the stamens round it.
+      const theta = random() * Math.PI * 2;
+      const part = random();
+      if (part < 0.35) {
+        points.push(
+          thin([0.08 * Math.cos(theta), LOTUS_BASE_Y + 0.16, 0.08 * Math.sin(theta)], 0.004),
+        );
+      } else if (part < 0.55) {
+        const seed = Math.floor(random() * 7);
+        const a = (seed / 7) * Math.PI * 2;
+        const r = seed === 0 ? 0 : 0.045;
+        points.push(thin([r * Math.cos(a), LOTUS_BASE_Y + 0.165, r * Math.sin(a)], 0.006));
+      } else {
+        const t = random();
+        const r = 0.085 + t * 0.05;
+        points.push(
+          thin([r * Math.cos(theta), LOTUS_BASE_Y + 0.03 + t * 0.11, r * Math.sin(theta)], 0.004),
+        );
+      }
+    } else if (pick < 0.965) {
+      // The leaf: a wavy rim, veins from the centre, edges lifted a little.
+      const theta = random() * Math.PI * 2;
+      const onRim = random() < 0.65;
+      const vein = Math.floor(random() * 9);
+      const a = onRim ? theta : (vein / 9) * Math.PI * 2 + 0.2;
+      const r = onRim
+        ? LOTUS_LEAF_RADIUS * (1 + 0.025 * Math.sin(5 * theta + 0.7))
+        : (0.1 + random() * 0.85) * LOTUS_LEAF_RADIUS;
+      const lift = 0.05 * (r / LOTUS_LEAF_RADIUS) ** 2;
+      points.push(thin([r * Math.cos(a), LOTUS_LEAF_Y + lift, r * Math.sin(a)], 0.005));
+    } else {
+      // The leaf's stem, faint and curving away into the water, so it reads
+      // as a stem and not as a trunk under the flower.
+      const t = random();
+      points.push(thin([0.14 * t * t, LOTUS_LEAF_Y - t * (LOTUS_LEAF_Y + 0.92), 0], 0.008));
+    }
+  }
+  return points;
+}
+
+// ---------------------------------------------------------------- globe
+
+/** Radius of the globe's dotted shell; its arcs rise above it. */
+export const GLOBE_RADIUS = 0.84;
+
+/** Spherical interpolation between two unit vectors. */
+function slerp(a: Vec3, b: Vec3, t: number): Vec3 {
+  const dot = Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  const omega = Math.acos(dot);
+  const sin = Math.sin(omega);
+  const wa = Math.sin((1 - t) * omega) / sin;
+  const wb = Math.sin(t * omega) / sin;
+  return [a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb, a[2] * wa + b[2] * wb];
+}
+
+/**
+ * A dotted globe: light gathered on evenly spread sites over a shell (a
+ * Fibonacci lattice), an equator, and seven arcs that lift off the surface
+ * between distant places, brightest where they land.
+ */
+function dottedGlobe(count: number, random: () => number): Vec3[] {
+  const sites = 360;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const unit: Vec3[] = Array.from({ length: sites }, (_, i) => {
+    const y = 1 - ((i + 0.5) / sites) * 2;
+    const r = Math.sqrt(1 - y * y);
+    return [Math.cos(i * golden) * r, y, Math.sin(i * golden) * r];
+  });
+  const arcs: [Vec3, Vec3][] = [];
+  while (arcs.length < 7) {
+    const a = unit[Math.floor(random() * sites)] ?? [0, 1, 0];
+    const b = unit[Math.floor(random() * sites)] ?? [0, -1, 0];
+    const angle = Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+    if (angle > 0.9 && angle < 1.9) arcs.push([a, b]);
+  }
+  const scale = (p: Vec3, r: number): Vec3 => [p[0] * r, p[1] * r, p[2] * r];
+  const points: Vec3[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const roll = random();
+    if (roll < 0.58) {
+      const site = unit[Math.floor(random() * sites)] ?? [0, 1, 0];
+      points.push(clampToRadius(jitter(scale(site, GLOBE_RADIUS), random, 0.007)));
+    } else if (roll < 0.66) {
+      const angle = random() * Math.PI * 2;
+      const p: Vec3 = [Math.cos(angle) * GLOBE_RADIUS, 0, Math.sin(angle) * GLOBE_RADIUS];
+      points.push(clampToRadius(jitter(p, random, 0.004)));
+    } else {
+      const [a, b] = arcs[Math.floor(random() * arcs.length)] ?? [
+        unit[0] ?? [0, 1, 0],
+        unit[1] ?? [0, 1, 0],
+      ];
+      if (roll < 0.92) {
+        const t = random();
+        const lift = GLOBE_RADIUS * (1 + 0.28 * Math.sin(Math.PI * t));
+        points.push(clampToRadius(jitter(scale(slerp(a, b, t), lift), random, 0.005)));
+      } else {
+        const end = random() < 0.5 ? a : b;
+        points.push(clampToRadius(jitter(scale(end, GLOBE_RADIUS), random, 0.014)));
+      }
+    }
+  }
+  return points;
+}
+
+// ---------------------------------------------------------------- helix
+
+/** Distance of the helix's two strands from its upright axis. */
+export const HELIX_RADIUS = 0.3;
+const HELIX_HALF_HEIGHT = 0.92;
+const HELIX_TURNS = 2.25;
+/** The second strand trails the first, leaving a major and a minor groove. */
+const HELIX_GROOVE = Math.PI * 0.78;
+
+function strandPoint(strand: 0 | 1, y: number): Vec3 {
+  const angle =
+    ((y + HELIX_HALF_HEIGHT) / (2 * HELIX_HALF_HEIGHT)) * HELIX_TURNS * Math.PI * 2 +
+    strand * HELIX_GROOVE;
+  return [Math.cos(angle) * HELIX_RADIUS, y, Math.sin(angle) * HELIX_RADIUS];
+}
+
+/**
+ * A DNA double helix: two strands winding round an upright axis, twenty base
+ * pairs as rungs (each split in the middle, as the two bases meet), and a
+ * brighter bead where every rung joins a strand.
+ */
+function doubleHelix(count: number, random: () => number): Vec3[] {
+  const rungs = 20;
+  const rungY = (k: number) => -HELIX_HALF_HEIGHT + ((k + 0.5) / rungs) * 2 * HELIX_HALF_HEIGHT;
+  const points: Vec3[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const roll = random();
+    if (roll < 0.56) {
+      const y = (random() * 2 - 1) * HELIX_HALF_HEIGHT;
+      points.push(clampToRadius(jitter(strandPoint(random() < 0.5 ? 0 : 1, y), random, 0.01)));
+      continue;
+    }
+    const y = rungY(Math.floor(random() * rungs));
+    const a = strandPoint(0, y);
+    const b = strandPoint(1, y);
+    if (roll < 0.9) {
+      // Each half of the base pair, with a small gap where they meet.
+      const half = random() < 0.5;
+      const t = half ? 0.06 + random() * 0.38 : 0.56 + random() * 0.38;
+      const p: Vec3 = [a[0] + (b[0] - a[0]) * t, y, a[2] + (b[2] - a[2]) * t];
+      points.push(clampToRadius(jitter(p, random, 0.005)));
+    } else {
+      points.push(clampToRadius(jitter(random() < 0.5 ? a : b, random, 0.016)));
+    }
+  }
+  return points;
+}
+
+// ---------------------------------------------------------------- stack
+
+/** Heights of the stack's three layers, bottom to top. */
+export const STACK_LEVELS = [-0.4, 0, 0.4] as const;
+const STACK_HALF = 0.52;
+
+/**
+ * Full-stack work as three layers of light, bottom to top: data (a ring, like
+ * a disk), services (a three-by-three grid of nodes and links) and interface
+ * (a screen's inner frame). Square plates with bright corners, joined at the
+ * corners by dashed uprights that read as data moving between layers.
+ */
+function layerStack(count: number, random: () => number): Vec3[] {
+  const h = STACK_HALF;
+  const corners: [number, number][] = [
+    [-h, -h],
+    [h, -h],
+    [h, h],
+    [-h, h],
+  ];
+  const level = () => Math.floor(random() * STACK_LEVELS.length);
+  const yOf = (k: number) => STACK_LEVELS[k] ?? 0;
+  const points: Vec3[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const roll = random();
+    if (roll < 0.42) {
+      // Plate outlines.
+      const k = level();
+      const side = Math.floor(random() * 4);
+      const [x1, z1] = corners[side] ?? [0, 0];
+      const [x2, z2] = corners[(side + 1) % 4] ?? [0, 0];
+      const t = random();
+      points.push(
+        clampToRadius(jitter([x1 + (x2 - x1) * t, yOf(k), z1 + (z2 - z1) * t], random, 0.006)),
+      );
+    } else if (roll < 0.74) {
+      // Each layer's own mark.
+      const k = level();
+      const y = yOf(k);
+      if (k === 0) {
+        const angle = random() * Math.PI * 2;
+        const r = random() < 0.75 ? 0.3 : 0.06;
+        points.push(
+          clampToRadius(jitter([Math.cos(angle) * r, y, Math.sin(angle) * r], random, 0.006)),
+        );
+      } else if (k === 1) {
+        const grid = [-0.26, 0, 0.26];
+        const gx = grid[Math.floor(random() * 3)] ?? 0;
+        const gz = grid[Math.floor(random() * 3)] ?? 0;
+        if (random() < 0.45) {
+          points.push(clampToRadius(jitter([gx, y, gz], random, 0.014)));
+        } else {
+          // Links along the grid's rows and columns.
+          const along = (random() * 2 - 1) * 0.26;
+          const p: Vec3 = random() < 0.5 ? [along, y, gz] : [gx, y, along];
+          points.push(clampToRadius(jitter(p, random, 0.004)));
+        }
+      } else {
+        const inset = h - 0.16;
+        const side = Math.floor(random() * 4);
+        const t = random() * 2 - 1;
+        const p: Vec3 =
+          side === 0
+            ? [t * inset, y, -inset]
+            : side === 1
+              ? [inset, y, t * inset]
+              : side === 2
+                ? [t * inset, y, inset]
+                : [-inset, y, t * inset];
+        points.push(clampToRadius(jitter(p, random, 0.005)));
+      }
+    } else if (roll < 0.88) {
+      // Dashed uprights at the corners, bottom plate to top.
+      const [x, z] = corners[Math.floor(random() * 4)] ?? [0, 0];
+      const bottom = STACK_LEVELS[0];
+      const top = STACK_LEVELS[STACK_LEVELS.length - 1] ?? 0;
+      const dashes = 12;
+      const dash = Math.floor(random() * dashes);
+      const y = bottom + ((dash + random() * 0.5) / dashes) * (top - bottom);
+      points.push(clampToRadius(jitter([x, y, z], random, 0.004)));
+    } else {
+      // Bright corners.
+      const [x, z] = corners[Math.floor(random() * 4)] ?? [0, 0];
+      points.push(clampToRadius(jitter([x, yOf(level()), z], random, 0.014)));
+    }
+  }
+  return points;
+}
+
 // ---------------------------------------------------------------- assembly
 
 function azimuthOrder(points: readonly Vec3[]): number[] {
@@ -434,17 +811,22 @@ export function buildFormations(count: number, seed = 1): Formations {
   const chain = blockChain(count, random);
   const code = codeMark(count, random);
   const knot = torusKnot(count, random);
+  // Their own streams: the shared one runs exactly as before the lotus
+  // (D-053) and the three figures after it (D-054).
+  const lotus = lotusFlower(count, mulberry32(seed ^ 0x1075));
+  const globe = dottedGlobe(count, mulberry32(seed ^ 0x610be));
+  const helix = doubleHelix(count, mulberry32(seed ^ 0xd7a));
+  const stack = layerStack(count, mulberry32(seed ^ 0x57ac));
 
   // Pair particles across formations by azimuth for coherent morphs.
   const webOrder = azimuthOrder(web.points);
   const atomOrder = azimuthOrder(atom);
   const armillaryOrder = azimuthOrder(armillary);
-  const extra = { chain, code, knot };
-  const extraOrder = {
-    chain: azimuthOrder(chain),
-    code: azimuthOrder(code),
-    knot: azimuthOrder(knot),
-  };
+  const extra = { lotus, globe, chain, helix, code, stack, knot };
+  const extraNames = Object.keys(extra) as (keyof typeof extra)[];
+  const extraOrder = Object.fromEntries(
+    extraNames.map((name) => [name, azimuthOrder(extra[name])]),
+  ) as Record<keyof typeof extra, number[]>;
 
   // One shared shuffle keeps pairs together while spreading every prefix.
   const permutation = Array.from({ length: count }, (_, i) => i);
@@ -455,13 +837,11 @@ export function buildFormations(count: number, seed = 1): Formations {
     permutation[j] = swap;
   }
 
+  const targets = Object.fromEntries(
+    FORMATION_ORDER.map((name) => [name, new Float32Array(count * 3)]),
+  ) as Record<FormationName, Float32Array>;
   const out = {
-    web: new Float32Array(count * 3),
-    chain: new Float32Array(count * 3),
-    atom: new Float32Array(count * 3),
-    code: new Float32Array(count * 3),
-    armillary: new Float32Array(count * 3),
-    knot: new Float32Array(count * 3),
+    ...targets,
     scatter: new Float32Array(count * 3),
     seeds: new Float32Array(count),
     nodes: new Float32Array(count),
@@ -476,7 +856,7 @@ export function buildFormations(count: number, seed = 1): Formations {
     out.web.set(w, slot * 3);
     out.atom.set(s, slot * 3);
     out.armillary.set(b, slot * 3);
-    for (const name of ['chain', 'code', 'knot'] as const) {
+    for (const name of extraNames) {
       const point = extra[name][extraOrder[name][rank] ?? 0] ?? [0, 0, 0];
       out[name].set(point, slot * 3);
     }

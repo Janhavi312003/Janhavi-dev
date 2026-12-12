@@ -94,6 +94,44 @@ a {
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  /* The water, painted with the page (owner, 2026-12-08: "load quickly",
+     D-048): the scene's own colours (sampled from the Home view: light from
+     above on the right, deeper water below), so the first paint is already
+     underwater and the 3D comes alive over it instead of out of the dark. */
+  --water:
+    radial-gradient(ellipse 55% 50% at 74% 4%, rgb(66 158 186 / 0.6), transparent 72%),
+    radial-gradient(ellipse 80% 70% at 62% 42%, rgb(28 92 118 / 0.85), transparent 78%),
+    linear-gradient(180deg, #154f69 0%, #0e3a52 48%, #082637 100%);
+
+  background: var(--water);
+}
+
+/* Portrait: the light sits over the sphere, above the text. */
+@media (max-aspect-ratio: 9/10) {
+  .scene-layer {
+    --water:
+      radial-gradient(ellipse 85% 40% at 50% 6%, rgb(66 158 186 / 0.6), transparent 72%),
+      radial-gradient(ellipse 90% 55% at 50% 30%, rgb(28 92 118 / 0.85), transparent 78%),
+      linear-gradient(180deg, #175a76 0%, #0e3a52 50%, #082637 100%);
+  }
+}
+
+/* The poster (owner, 2026-12-08; D-049): on a first visit to Home, a still
+   of the Home scene over the water while the 3D loads; the live scene fades
+   in over it. abyss/poster.ts picks the still and places it where the camera
+   frames the scene, and takes it away once the scene has faded in. */
+html[data-poster='wide'] .scene-layer {
+  background:
+    url('../assets/posters/poster-wide.jpg') var(--poster-position, 67% 50%) /
+      var(--poster-size, cover) no-repeat,
+    var(--water);
+}
+
+html[data-poster='tall'] .scene-layer {
+  background:
+    url('../assets/posters/poster-tall.jpg') var(--poster-position, 50% 32%) /
+      var(--poster-size, cover) no-repeat,
+    var(--water);
 }
 
 .scene-layer canvas {

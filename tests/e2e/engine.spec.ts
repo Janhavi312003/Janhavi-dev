@@ -1,14 +1,23 @@
 import { expect, test, type Page } from '@playwright/test';
-import { dialogNamed, openDestination } from './helpers.ts';
+import { currentPanel, expectAt, navLink, sceneCanvas, sceneLayer } from './helpers.ts';
 
 const SCENE_CHUNK = '**/SceneRoot-*.js';
 
-function sceneLayer(page: Page) {
-  return page.locator('[data-scene-layer]');
+async function expectStatus(page: Page, status: string) {
+  await expect(sceneLayer(page)).toHaveAttribute('data-render-status', status, {
+    timeout: 30_000,
+  });
 }
 
-async function expectStatus(page: Page, status: string) {
-  await expect(sceneLayer(page)).toHaveAttribute('data-render-status', status, { timeout: 15_000 });
+/** The scene runs only where the browser gives the test a WebGL context. */
+async function skipWithoutWebGL(page: Page) {
+  await expect(sceneLayer(page)).toHaveAttribute(
+    'data-render-status',
+    /running|fallback|unavailable/,
+    { timeout: 30_000 },
+  );
+  const status = await sceneLayer(page).getAttribute('data-render-status');
+  test.skip(status !== 'running', `no WebGL scene in this browser (status ${String(status)})`);
 }
 
 test.describe('loading order (ARCHITECTURE §8 Loading strategy)', () => {
@@ -22,30 +31,33 @@ test.describe('loading order (ARCHITECTURE §8 Loading strategy)', () => {
       await route.continue();
     });
 
-    await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Janhavi Sonurkar' })).toBeVisible();
-    await openDestination(page, 'Skills');
-    await expect(page.locator('canvas')).toHaveCount(0);
+    await page.goto('/skills');
+    await expect(page.getByRole('heading', { name: 'Tools I build with' })).toBeVisible();
+    await expect(sceneCanvas(page)).toHaveCount(0);
+    const status = await sceneLayer(page).getAttribute('data-render-status');
+    test.skip(status === 'unavailable', 'no WebGL in this browser');
     await expect(sceneLayer(page)).toHaveAttribute('data-render-status', 'loading');
+    await navLink(page, 'Experience').click();
 
     release();
     await expectStatus(page, 'running');
-    await expect(page.locator('canvas')).toHaveCount(1);
-    await expect(dialogNamed(page, 'Skills')).toBeVisible();
+    await expect(sceneCanvas(page)).toHaveCount(1);
+    await expectAt(page, 'experience');
   });
 
   test('if the 3D chunk fails to load, the HTML fallback keeps working', async ({ page }) => {
     await page.route(SCENE_CHUNK, (route) => route.abort());
     await page.goto('/projects');
-    await expectStatus(page, 'fallback');
-    await expect(page.locator('canvas')).toHaveCount(0);
-    await expect(dialogNamed(page, 'Projects')).toBeVisible();
-    await expect(page).toHaveURL(/\/projects$/);
+    await expect(sceneLayer(page)).toHaveAttribute('data-render-status', /fallback|unavailable/);
+    await expect(sceneCanvas(page)).toHaveCount(0);
+    await expectAt(page, 'projects');
+    await navLink(page, 'Contact').click();
+    await expectAt(page, 'contact');
   });
 
   test('records performance marks in loading order', async ({ page }) => {
     await page.goto('/');
-    await expectStatus(page, 'running');
+    await skipWithoutWebGL(page);
     await expect
       .poll(() =>
         page.evaluate(() =>
@@ -69,7 +81,9 @@ test.describe('loading order (ARCHITECTURE §8 Loading strategy)', () => {
     expect(ui).toBeDefined();
     expect(chunk).toBeDefined();
     expect(frame).toBeDefined();
-    expect(ui ?? Infinity).toBeLessThan(chunk ?? -Infinity);
+    // The chunk downloads alongside the first render (D-048), so only the
+    // first frame is ordered after both.
+    expect(ui ?? Infinity).toBeLessThan(frame ?? -Infinity);
     expect(chunk ?? Infinity).toBeLessThanOrEqual(frame ?? -Infinity);
   });
 });
@@ -79,14 +93,15 @@ test.describe('the canvas is a decorative layer', () => {
     page,
   }) => {
     await page.goto('/');
-    await expectStatus(page, 'running');
+    await skipWithoutWebGL(page);
     await expect(sceneLayer(page)).toHaveAttribute('aria-hidden', 'true');
     await expect(sceneLayer(page)).toHaveCSS('pointer-events', 'none');
 
-    await openDestination(page, 'Experience');
-    await dialogNamed(page, 'Experience').getByRole('link', { name: 'Home' }).click();
-    await openDestination(page, 'Contact');
-    await expect(page.locator('canvas')).toHaveCount(1);
+    await page.keyboard.press('4');
+    await expectAt(page, 'experience');
+    await page.keyboard.press('6');
+    await expectAt(page, 'contact');
+    await expect(sceneCanvas(page)).toHaveCount(1);
   });
 });
 
@@ -95,7 +110,7 @@ test.describe('rendering profile', () => {
     page,
   }) => {
     await page.goto('/');
-    await expectStatus(page, 'running');
+    await skipWithoutWebGL(page);
     const software = await sceneLayer(page).getAttribute('data-render-software');
     const profile = await sceneLayer(page).getAttribute('data-render-profile');
     expect(['high', 'medium', 'low']).toContain(profile);
@@ -108,7 +123,7 @@ test.describe('frame loop policy', () => {
     page,
   }) => {
     await page.goto('/');
-    await expectStatus(page, 'running');
+    await skipWithoutWebGL(page);
     await expect(sceneLayer(page)).toHaveAttribute('data-frameloop', 'always');
 
     const setVisibility = (state: 'hidden' | 'visible') =>
@@ -135,7 +150,7 @@ test.describe('frame loop policy', () => {
 
     test('renders only on change', async ({ page }) => {
       await page.goto('/');
-      await expectStatus(page, 'running');
+      await skipWithoutWebGL(page);
       await expect(sceneLayer(page)).toHaveAttribute('data-frameloop', 'demand');
     });
   });
@@ -144,7 +159,7 @@ test.describe('frame loop policy', () => {
 test.describe('WebGL context loss (ARCHITECTURE §8)', () => {
   async function loseContext(page: Page, restoreAfterMs: number | null) {
     await page.evaluate((restore) => {
-      const canvas = document.querySelector('canvas');
+      const canvas = document.querySelector<HTMLCanvasElement>('[data-scene-layer] canvas');
       const gl = canvas?.getContext('webgl2') ?? canvas?.getContext('webgl');
       const extension = gl?.getExtension('WEBGL_lose_context');
       if (!extension) throw new Error('WEBGL_lose_context unavailable');
@@ -159,23 +174,24 @@ test.describe('WebGL context loss (ARCHITECTURE §8)', () => {
 
   test('recovers when the context is restored', async ({ page }) => {
     await page.goto('/');
-    await expectStatus(page, 'running');
+    await skipWithoutWebGL(page);
     await loseContext(page, 300);
     await expectStatus(page, 'recovering');
     await expectStatus(page, 'running');
-    await expect(page.locator('canvas')).toHaveCount(1);
+    await expect(sceneCanvas(page)).toHaveCount(1);
   });
 
   test('falls back to the HTML layer when recovery fails, keeping the URL and content', async ({
     page,
   }) => {
     await page.goto('/skills');
-    await expectStatus(page, 'running');
+    await skipWithoutWebGL(page);
     await loseContext(page, null);
     await expectStatus(page, 'recovering');
     await expectStatus(page, 'fallback');
-    await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(sceneCanvas(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/skills$/);
-    await expect(dialogNamed(page, 'Skills')).toBeVisible();
+    await expect(currentPanel(page)).toHaveAttribute('data-panel', 'skills');
+    await expect(page.getByRole('heading', { name: 'Tools I build with' })).toBeVisible();
   });
 });

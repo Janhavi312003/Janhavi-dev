@@ -1,35 +1,29 @@
 import { expect, test } from '@playwright/test';
-import { dialogNamed, openDestination } from './helpers.ts';
+import { currentPanel, expectAt, sceneCanvas, sceneLayer, STOPS } from './helpers.ts';
 
-// A browser with WebGL switched off: the automatic HTML fallback (ARCHITECTURE §8).
-test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2', '--disable-3d-apis'] } });
-
-test('without WebGL there is no canvas and every destination still works', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('[data-scene-layer]')).toHaveAttribute(
-    'data-render-status',
-    'unavailable',
-  );
-  await expect(page.locator('canvas')).toHaveCount(0);
-
-  for (const name of ['Skills', 'Experience', 'Projects', 'Certifications', 'Contact']) {
-    await openDestination(page, name);
-    await dialogNamed(page, name).getByRole('button', { name: 'Close' }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-  }
+// A browser without WebGL: the automatic HTML fallback (ARCHITECTURE §8).
+// The capability probe looks for the WebGL APIs, so removing them before the
+// page's scripts run stands in for such a browser in every engine.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const scope = window as unknown as Record<string, unknown>;
+    delete scope['WebGL2RenderingContext'];
+    delete scope['WebGLRenderingContext'];
+  });
 });
 
-test('without WebGL the navigation view returns as soon as a destination closes', async ({
-  page,
-}) => {
-  // No scene reports the camera, so the route alone decides (Phase 6 return timing).
+test('without WebGL there is no canvas and every stop still works', async ({ page }) => {
   await page.goto('/');
-  await openDestination(page, 'Contact');
-  await expect(page.locator('.navigation-view')).toHaveAttribute('data-away', 'true');
-  await dialogNamed(page, 'Contact').getByRole('button', { name: 'Close' }).click();
-  await expect(page.locator('.navigation-view')).toHaveAttribute('data-away', 'false', {
-    timeout: 1_000,
-  });
+  await expect(sceneLayer(page)).toHaveAttribute('data-render-status', 'unavailable');
+  await expect(sceneCanvas(page)).toHaveCount(0);
+
+  for (const [index, stop] of STOPS.entries()) {
+    await page.keyboard.press(String(index + 1));
+    await expectAt(page, stop.id);
+    await expect(
+      currentPanel(page).getByRole('heading', { name: stop.heading, exact: true }),
+    ).toBeVisible();
+  }
 });
 
 test('without WebGL the 3D chunk is never downloaded', async ({ page }) => {
@@ -38,19 +32,16 @@ test('without WebGL the 3D chunk is never downloaded', async ({ page }) => {
     if (request.url().includes('SceneRoot-')) sceneRequests.push(request.url());
   });
   await page.goto('/');
-  await expect(page.locator('[data-scene-layer]')).toHaveAttribute(
-    'data-render-status',
-    'unavailable',
-  );
+  await expect(sceneLayer(page)).toHaveAttribute('data-render-status', 'unavailable');
+  await page.waitForTimeout(500);
   expect(sceneRequests).toEqual([]);
 });
 
-test('without WebGL the navigation is a plain, complete list with nothing hidden', async ({
-  page,
-}) => {
+test('without WebGL travel arrives at once and updates the address', async ({ page }) => {
   await page.goto('/');
-  const nav = page.getByRole('navigation', { name: 'Destinations' });
-  await expect(nav).toHaveAttribute('data-mode', 'list');
-  await expect(nav.locator('li[data-revealed="true"]')).toHaveCount(6);
-  await expect(page.locator('.scroll-prompt')).toHaveCount(0);
+  await expect(sceneLayer(page)).toHaveAttribute('data-render-status', 'unavailable');
+  await page.getByRole('link', { name: 'Explore the work' }).click();
+  // Nothing animates the camera: the stop is reached immediately.
+  await expect(page).toHaveURL(/\/projects$/, { timeout: 2_000 });
+  await expect(currentPanel(page)).toHaveAttribute('data-panel', 'projects');
 });

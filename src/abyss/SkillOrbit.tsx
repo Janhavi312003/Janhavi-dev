@@ -79,8 +79,10 @@ export function SkillOrbit({ items }: { readonly items: readonly Item[] }) {
                     onPointerLeave={() => {
                       setPreview(null);
                     }}
-                    onFocus={() => {
-                      setPreview(index);
+                    onFocus={(event) => {
+                      // Keyboard focus previews. The focus a tap gives does
+                      // not, so a second tap closes the module (D-048).
+                      if (event.currentTarget.matches(':focus-visible')) setPreview(index);
                     }}
                     onBlur={() => {
                       setPreview(null);
@@ -104,6 +106,8 @@ export function SkillOrbit({ items }: { readonly items: readonly Item[] }) {
           </ul>
         </div>
       </div>
+
+      <p className="abyss-orbit-hint">Tap a module to see its tools</p>
 
       <div id={READOUT_ID} className="abyss-readout" aria-live="polite">
         {item && shown !== null ? (

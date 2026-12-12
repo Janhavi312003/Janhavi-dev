@@ -10,6 +10,7 @@ import { Warm } from '../Warm.tsx';
 import { useWarmReady } from '../warmContext.ts';
 import { cavernLayout, ROCK_SHAPES, type GlowCluster } from './cavernLayout.ts';
 import { glslCommon } from './glsl.ts';
+import { rockNoiseGlsl, rockNoiseUniform } from './rockNoise.ts';
 import { renderActions } from '../../state/render.ts';
 import { loadRocks, type RockShapeSpec } from './loadRocks.ts';
 
@@ -48,6 +49,7 @@ const rockFragment = /* glsl */ `
   varying vec3 vWorld;
   varying vec3 vNormal;
   ${glslCommon}
+  ${rockNoiseGlsl}
 
   void main() {
     // Rock below the sand is never seen.
@@ -55,10 +57,10 @@ const rockFragment = /* glsl */ `
 
     // Craggy surface detail from noise, without extra geometry.
     vec3 w = vWorld * 3.2;
-    vec3 bump = vec3(noise2(w.yz), noise2(w.xz + 7.1), noise2(w.xy + 3.7)) - 0.5;
+    vec3 bump = vec3(rnoise(w.yz), rnoise(w.xz + 7.1), rnoise(w.xy + 3.7)) - 0.5;
     vec3 n = normalize(normalize(vNormal) + bump * 0.7);
     vec3 v = normalize(cameraPosition - vWorld);
-    float grain = noise2(vWorld.xz * 2.1 + vWorld.y * 1.3) * 0.6 + noise2(vWorld.xy * 6.0) * 0.4;
+    float grain = rnoise(vWorld.xz * 2.1 + vWorld.y * 1.3) * 0.6 + rnoise(vWorld.xy * 6.0) * 0.4;
     float up = max(n.y, 0.0);
 
     // Reef stone (P3): cool blue-grey, darker in crevices, sunlit from above.
@@ -79,7 +81,7 @@ const rockFragment = /* glsl */ `
 
     // Caustics on upward faces.
     if (uCaustics > 0.0) {
-      float c = caustics(vWorld.xz + vWorld.y * 0.3, uTime * 1.3);
+      float c = rcaustics(vWorld.xz + vWorld.y * 0.3, uTime * 1.3);
       col += R_SUN * c * up * up * 0.38 * uCaustics;
     }
 
@@ -195,7 +197,11 @@ export function Cavern() {
       new ShaderMaterial({
         vertexShader: rockVertex,
         fragmentShader: rockFragment,
-        uniforms: { uTime: SHARED.uTime, uCaustics: SHARED.uCaustics },
+        uniforms: {
+          uTime: SHARED.uTime,
+          uCaustics: SHARED.uCaustics,
+          uRockNoise: rockNoiseUniform(),
+        },
       }),
     [],
   );

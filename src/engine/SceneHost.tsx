@@ -5,6 +5,7 @@ import { useReducedMotion } from '../state/motion.ts';
 import { classifyCapability, quickProbe } from './capability.ts';
 import { frameloopFor } from './frameloop.ts';
 import { initialProfile } from './profiles.ts';
+import { loadSceneModule } from './sceneModule.ts';
 import type { SceneRootProps } from './SceneRoot.tsx';
 import { useDocumentHidden } from './visibility.ts';
 
@@ -41,7 +42,8 @@ export function SceneHost() {
     renderActions.probed(startProfile, capability.software);
     if (startProfile === null) return;
 
-    import('./SceneRoot.tsx')
+    // Usually already on its way: main.tsx starts the download (D-048).
+    loadSceneModule()
       .then((module) => {
         setSceneRoot(() => module.SceneRoot);
       })

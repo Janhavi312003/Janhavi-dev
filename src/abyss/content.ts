@@ -1,4 +1,7 @@
 import type { StopId } from './journey.ts';
+import agrichainShot from '../assets/projects/agrichain.jpg';
+import chainpayShot from '../assets/projects/chainpay.jpg';
+import stealthpayShot from '../assets/projects/stealthpay.jpg';
 
 /**
  * Journey content, from the owner (D-034).
@@ -33,6 +36,31 @@ export interface Item {
   readonly links?: readonly Link[];
   /** A small heading shown above the first item of each group. */
   readonly group?: string;
+  /**
+   * Projects: how the parts connect, one named chain of steps per flow
+   * (drawn in the project file). Steps use the CV's own terms (D-048).
+   */
+  readonly flows?: readonly Flow[];
+  /**
+   * Project cards (owner, 2026-12-09, after the reference's card; D-050).
+   * Role and year only as the owner gives them; until then the card leaves
+   * them out (a marked placeholder shows on the dev server only).
+   */
+  readonly role?: string;
+  readonly year?: string;
+  /** Short features: up to five, a few words each. */
+  readonly features?: readonly string[];
+  /** The features panel's heading when it is not "Features" (a team project: "My part"). */
+  readonly featuresTitle?: string;
+  /** One short paragraph, approved by the owner (D-051). */
+  readonly challenge?: string;
+  /** The live demo's first screen (captured 2026-12-09). */
+  readonly image?: { readonly src: string; readonly alt: string };
+}
+
+export interface Flow {
+  readonly name: string;
+  readonly steps: readonly string[];
 }
 
 export interface Panel {
@@ -205,45 +233,173 @@ export const PANELS: Record<StopId, Panel> = {
     id: 'projects',
     short: 'Projects',
     heading: 'Selected builds',
-    // Descriptions and stacks from the owner's CV (2026-12-04); links from
-    // the portfolio repository.
+    // Facts from the owner's CV (2026-12-04) and the projects' own code and
+    // Git history (read 2026-12-09); links from the portfolio repository.
+    // Roles and years: the owner's (2026-12-10), years checked against Git.
+    // Wording follows the reference's lengths (owner, 2026-12-10, D-051): a
+    // one-sentence description, features of a few words, challenges as one
+    // short paragraph. The CV's full bullets stay in the CV.
     items: [
       {
         title: 'AgriChain',
         meta: 'Decentralized agriculture marketplace',
-        text: 'Farmers sell directly to buyers. Solidity contracts handle listings and payments on Base Sepolia.',
-        tags: ['Solidity', 'React.js', 'MetaMask', 'IPFS/Pinata', 'Base Sepolia'],
+        role: 'Independent Full-Stack Developer & Product Builder',
+        year: '2025',
+        text: 'A decentralized marketplace where farmers list harvests and buyers pay them directly on-chain.',
+        features: [
+          'Farmer profiles',
+          'Harvest listings',
+          'Direct on-chain payments',
+          'IPFS listing storage',
+          'Wallet connection',
+        ],
+        challenge:
+          'On-chain storage is costly, so photos and details live on IPFS with only a reference in the contract. Each harvest is marked sold before payment, so it can’t sell twice.',
+        image: {
+          src: agrichainShot,
+          alt: 'AgriChain live demo: the home page, headed “empowering farmers through blockchain”, with a Connect Wallet button.',
+        },
+        flows: [
+          {
+            name: 'Trade',
+            steps: ['Next.js marketplace', 'MetaMask wallet', 'Solidity contracts · Base Sepolia'],
+          },
+          { name: 'Storage', steps: ['Listing data', 'IPFS / Pinata'] },
+        ],
+        tags: ['Solidity', 'Next.js', 'MetaMask', 'IPFS/Pinata', 'Base Sepolia'],
         links: [
-          { label: 'Code', href: `${GITHUB}/AgriChain` },
+          { label: 'GitHub', href: `${GITHUB}/AgriChain` },
           { label: 'Live demo', href: 'https://agri-chain-seven.vercel.app/' },
         ],
       },
       {
         title: 'Ragora',
         meta: 'Full-stack AI/RAG knowledge base',
-        text: 'Chat with your own PDFs. FastAPI backend, pgvector semantic search, answers from Groq (Llama 3.3 70B).',
-        tags: ['Python', 'FastAPI', 'PostgreSQL', 'pgvector', 'Groq API', 'Docker', 'Next.js'],
-        links: [{ label: 'Code', href: `${GITHUB}/Ragora` }],
+        role: 'Full-Stack & AI Developer',
+        year: '2026',
+        text: 'A knowledge base where you upload PDFs and chat with them, with answers grounded in your documents.',
+        features: [
+          'PDF upload and processing',
+          'Semantic search (pgvector)',
+          'Grounded AI chat',
+          'JWT authentication',
+          'Live processing status',
+        ],
+        challenge:
+          'Prisma can’t store vector columns, so embeddings are written and searched with raw SQL in pgvector. Heavy PDF processing runs off the request loop, and scanned PDFs fail clearly.',
+        flows: [
+          {
+            name: 'Ask a document',
+            steps: [
+              'PDF extraction',
+              'Chunking',
+              'Embeddings · 384-d',
+              'pgvector search',
+              'Groq · Llama 3.3 70B',
+            ],
+          },
+          {
+            name: 'Backend layers',
+            steps: ['Routers', 'Services', 'Prisma data access', 'PostgreSQL'],
+          },
+        ],
+        tags: [
+          'Python',
+          'FastAPI',
+          'PostgreSQL',
+          'pgvector',
+          'Prisma',
+          'Sentence Transformers',
+          'Groq API',
+          'Docker',
+          'Next.js',
+          'TypeScript',
+          'Tailwind CSS',
+        ],
+        links: [{ label: 'GitHub', href: `${GITHUB}/Ragora` }],
       },
       {
         title: 'ChainPay',
         meta: 'On-chain payroll dashboard',
-        text: 'Pays a whole team in one transaction, with access control and duplicate-payment prevention.',
+        role: 'Blockchain Developer',
+        year: '2025',
+        text: 'An on-chain payroll dashboard that pays a whole team in one transaction.',
+        features: [
+          'Batch salary payments',
+          'Employer-only controls',
+          'Double-pay protection',
+          'Payroll dashboard',
+          'Foundry-tested contracts',
+        ],
+        challenge:
+          'A salary must never be paid twice in one cycle, so the contract checks the due date and records the payment before moving funds. Salaries stay in the employer’s wallet until paid.',
+        image: {
+          src: chainpayShot,
+          alt: 'ChainPay live demo: the landing page, headed “Automate Payroll On-Chain”, beside a preview of employee salaries.',
+        },
+        flows: [
+          {
+            name: 'Payroll run',
+            steps: [
+              'Next.js admin dashboard',
+              'MetaMask / Ethers.js',
+              'Payroll contract',
+              'One transaction pays the team',
+            ],
+          },
+        ],
         tags: ['Solidity', 'Foundry', 'Next.js', 'Tailwind CSS', 'Ethers.js'],
         links: [
-          { label: 'Code', href: `${GITHUB}/ChainPay` },
+          { label: 'GitHub', href: `${GITHUB}/ChainPay` },
           { label: 'Live demo', href: 'https://chain-pay-15p3.vercel.app/' },
         ],
       },
       {
-        // A team project: only the owner's own part is claimed, as worded
-        // in her CV (pull requests #1 and #2, merged).
+        // A team project: the card claims only the owner's own part, pull
+        // requests #1 and #2 (merged 2026-11-13), and shows the team's system
+        // and the owner's x402 rail as separate rows (owner, 2026-12-10).
         title: 'StealthPay',
-        meta: 'Team project · contributor',
-        text: 'My part: x402 payment integration (PRs #1 and #2, merged) and the Fuji testnet setup guide.',
-        tags: ['Avalanche', 'x402', 'Stealth addresses'],
+        meta: 'Stealth-address payments · team project',
+        role: 'Contributor',
+        year: '2026',
+        text: 'A team’s stealth-address payments app on Avalanche. I added a USDC payment rail using x402 (two merged PRs).',
+        featuresTitle: 'My part',
+        features: [
+          'x402 USDC payment rail',
+          'EIP-3009 signature checks',
+          'Facilitator settlement',
+          'ERC-5564 announcement relayer',
+          'Fuji testnet setup guide',
+        ],
+        challenge:
+          'x402 settles outside the team’s router, so the ERC-5564 announcement waits for a receipt-confirmed transfer. Each stealth address takes one payment, and lost facilitator replies are recovered from the chain.',
+        image: {
+          src: stealthpayShot,
+          alt: 'StealthPay live demo: the home page, headed “Your wallet. Your privacy. Your control.”, above a diagram of one-time stealth addresses.',
+        },
+        flows: [
+          {
+            name: 'Team’s system',
+            steps: [
+              'Stealth address (browser)',
+              'Payment router · AVAX / stUSD',
+              'ERC-5564 announcement',
+              'Receiver’s scanner',
+            ],
+          },
+          {
+            name: 'My part · x402 rail',
+            steps: [
+              '402 payment request',
+              'EIP-3009 USDC signature',
+              'Facilitator settles',
+              'Relayer announces (ERC-5564)',
+            ],
+          },
+        ],
+        tags: ['Next.js', 'TypeScript', 'viem', 'x402', 'EIP-3009', 'ERC-5564', 'Avalanche Fuji'],
         links: [
-          { label: 'Code', href: 'https://github.com/kilobyte-developer/stealth-pay-team1' },
+          { label: 'GitHub', href: 'https://github.com/kilobyte-developer/stealth-pay-team1' },
           { label: 'Live demo', href: 'https://stealth-pay-team1-pearl.vercel.app' },
         ],
       },

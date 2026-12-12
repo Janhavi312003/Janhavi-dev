@@ -5,7 +5,7 @@ import { CONTEXT_RECOVERY_TIMEOUT_MS, QUALITY } from '../config/rendering.ts';
 import { renderActions, useRenderState } from '../state/render.ts';
 import { CAMERA_FOV } from '../world/camera/homeFraming.ts';
 import { JourneyCamera } from '../abyss/JourneyCamera.tsx';
-import { journey } from '../abyss/journey.ts';
+import { journey, useJourney } from '../abyss/journey.ts';
 import { Places } from '../abyss/places/Places.tsx';
 import { TravelMotes } from '../abyss/TravelMotes.tsx';
 import { Environment } from '../world/environment/Environment.tsx';
@@ -124,10 +124,39 @@ class SceneBoundary extends Component<{ readonly children: ReactNode }, { failed
  * The destinations beyond Home, compiled only once the Home scene is on
  * screen, so their shaders never delay the first view. Measured on an
  * integrated GPU: see D-045.
+ *
+ * They also wait for the canvas to finish fading in (global.css, 700 ms):
+ * compiling them froze the fade for about 1.5 s on Windows, where one rock
+ * shader alone took 0.9 s to compile (measured 2026-12-08, D-048). A visitor
+ * who starts travelling sooner starts them at once.
  */
+const LATER_PLACES_DELAY_MS = 900;
+
 function LaterPlaces() {
   const sceneReady = useRenderState((state) => state.sceneReady);
-  if (!sceneReady) return null;
+  const travelling = useJourney((state) => state.target > 0.02);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!sceneReady) return;
+    let idle = 0;
+    const timer = setTimeout(() => {
+      if (typeof requestIdleCallback !== 'function') {
+        setSettled(true);
+        return;
+      }
+      idle = requestIdleCallback(
+        () => {
+          setSettled(true);
+        },
+        { timeout: 600 },
+      );
+    }, LATER_PLACES_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      if (idle) cancelIdleCallback(idle);
+    };
+  }, [sceneReady]);
+  if (!sceneReady || !(settled || travelling)) return null;
   return (
     <Warm onReady={bumpEnvironment}>
       <Places />

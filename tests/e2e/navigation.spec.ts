@@ -1,227 +1,222 @@
 import { expect, test, type Page } from '@playwright/test';
-import { destinationNav, dialogNamed } from './helpers.ts';
-import { layer, sphereOnScreen } from './scene-helpers.ts';
+import {
+  currentPanel,
+  destinationNav,
+  expectAt,
+  HOME_TITLE,
+  isPortrait,
+  navLink,
+  projectNodes,
+  STOPS,
+} from './helpers.ts';
 
-interface Box {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-}
+// The journey's controls (D-024, D-040, D-055): a progress navigation of six
+// stops, keyboard travel, previous and next buttons, and the site mark.
 
-const revealed = (page: Page) => destinationNav(page).locator('li[data-revealed="true"]');
+const header = (page: Page) => page.locator('header.abyss-top');
 
-async function sceneReady(page: Page) {
-  await expect(layer(page)).toHaveAttribute('data-scene-ready', 'true', { timeout: 30_000 });
-}
-
-/** Real page scroll through the whole opening (INTERACTIONS §2). */
-async function scrollThroughOpening(page: Page) {
-  await page.evaluate(() => {
-    window.scrollTo(0, document.documentElement.scrollHeight);
+test.describe('progress navigation', () => {
+  test('lists the six stops in route order', async ({ page }) => {
+    await page.goto('/skills');
+    await expect(destinationNav(page).getByRole('link')).toHaveText(
+      STOPS.map((stop) => stop.label),
+    );
+    for (const stop of STOPS) {
+      await expect(navLink(page, stop.label)).toHaveAttribute('href', stop.path);
+    }
   });
-  await expect(revealed(page)).toHaveCount(6);
-}
 
-async function boxes(page: Page) {
-  return page.evaluate(() => {
-    const box = (element: Element | null): Box | null => {
-      if (!element) return null;
-      const r = element.getBoundingClientRect();
-      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-    };
-    return {
-      card: box(document.querySelector('.identity-card')),
-      controls: [...document.querySelectorAll('.destination-nav .node-control')].map((element) => ({
-        name: element.textContent.trim(),
-        box: box(element),
-      })),
-    };
+  test('stays out of the way at Home and appears at every other stop', async ({ page }) => {
+    await page.goto('/');
+    await expect(header(page)).toHaveAttribute('data-hidden', 'true');
+    await page.goto('/experience');
+    await expect(header(page)).toHaveAttribute('data-hidden', 'false');
+    await expect(navLink(page, 'Experience')).toHaveAttribute('aria-current', 'page');
+    await expect(destinationNav(page).locator('[aria-current="page"]')).toHaveCount(1);
   });
-}
 
-const overlaps = (a: Box, b: Box) =>
-  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  test('a stop in the navigation travels there', async ({ page }) => {
+    await page.goto('/skills');
+    await navLink(page, 'Experience').click();
+    await expectAt(page, 'experience');
+    await navLink(page, 'Home').click();
+    await expectAt(page, 'home');
+    await expect(header(page)).toHaveAttribute('data-hidden', 'true');
+  });
 
-const touchesCircle = (b: Box, cx: number, cy: number, r: number) => {
-  const nx = Math.max(b.left, Math.min(cx, b.right));
-  const ny = Math.max(b.top, Math.min(cy, b.bottom));
-  return (nx - cx) ** 2 + (ny - cy) ** 2 < r * r;
-};
+  test('keyboard focus shows the hidden navigation at Home', async ({ page }) => {
+    await page.goto('/');
+    await navLink(page, 'Skills').focus();
+    await expect(header(page)).toHaveCSS('opacity', '1');
+    await page.keyboard.press('Enter');
+    await expectAt(page, 'skills');
+  });
+});
 
-const VIEWPORTS = [
+test.describe('keyboard travel', () => {
+  test('arrows and Page keys step one stop at a time', async ({ page }) => {
+    await page.goto('/');
+    await expectAt(page, 'home');
+    await page.keyboard.press('ArrowDown');
+    await expectAt(page, 'skills');
+    await page.keyboard.press('PageDown');
+    await expectAt(page, 'projects');
+    await page.keyboard.press('ArrowRight');
+    await expectAt(page, 'experience');
+    await page.keyboard.press('ArrowUp');
+    await expectAt(page, 'projects');
+    await page.keyboard.press('PageUp');
+    await expectAt(page, 'skills');
+  });
+
+  test('number keys, Home and End go straight to a stop', async ({ page }) => {
+    await page.goto('/');
+    await page.keyboard.press('5');
+    await expectAt(page, 'career');
+    await page.keyboard.press('Home');
+    await expectAt(page, 'home');
+    await page.keyboard.press('End');
+    await expectAt(page, 'contact');
+  });
+
+  test('keys do nothing while a project is open', async ({ page }) => {
+    await page.goto('/projects');
+    await projectNodes(page).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('6');
+    await page.waitForTimeout(400);
+    await expect(page).toHaveURL(/\/projects$/);
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
+});
+
+test.describe('other ways to move', () => {
+  test('the previous and next buttons step along the route', async ({ page }) => {
+    test.skip(isPortrait(page), 'portrait phones show the scroll hint instead');
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Next: Skills' }).click();
+    await expectAt(page, 'skills');
+    await page.getByRole('button', { name: 'Next: Projects' }).click();
+    await expectAt(page, 'projects');
+    await page.getByRole('button', { name: 'Previous: Skills' }).click();
+    await expectAt(page, 'skills');
+  });
+
+  test('"Explore the work" goes to Projects', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Explore the work' }).click();
+    await expectAt(page, 'projects');
+  });
+
+  test('the site mark goes Home', async ({ page }) => {
+    // Wide screens: on narrow ones the mark gives way to the navigation.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/career');
+    await page.getByRole('link', { name: 'Janhavi Sonurkar, home' }).click();
+    await expectAt(page, 'home');
+    await expect(page).toHaveTitle(HOME_TITLE);
+  });
+});
+
+test.describe('with reduced motion', () => {
+  test.use({ reducedMotion: 'reduce' });
+
+  test('cuts straight to the stop instead of travelling', async ({ page }) => {
+    await page.goto('/');
+    await expectAt(page, 'home');
+    await page.keyboard.press('6');
+    // A cut arrives at once: no camera travel to wait for.
+    await expect(page).toHaveURL(/\/contact$/, { timeout: 2_000 });
+    await expect(currentPanel(page)).toHaveAttribute('data-panel', 'contact');
+  });
+});
+
+/**
+ * Home's hero against the controls at the bottom of the screen: the scroll
+ * hint and the previous/next buttons must never lie on its text (owner
+ * report: on a sideways phone the hint covered the hero's facts).
+ */
+const HOME_VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 900 },
   { name: 'laptop', width: 1280, height: 720 },
-  { name: 'tablet landscape', width: 1024, height: 768 },
-  { name: 'Pixel 7', width: 412, height: 915 },
-  { name: 'iPhone SE', width: 375, height: 667 },
+  { name: 'short laptop', width: 1366, height: 600 },
+  { name: 'tablet', width: 1024, height: 768 },
+  { name: 'portrait phone', width: 390, height: 844 },
+  { name: 'small phone', width: 375, height: 667 },
+  { name: 'sideways phone', width: 844, height: 390 },
+  { name: 'small sideways phone', width: 667, height: 375 },
 ] as const;
 
-test.describe('home composition (BLUEPRINT §2, §5)', () => {
-  for (const viewport of VIEWPORTS) {
-    test(`${viewport.name}: card, sphere and all six controls never overlap`, async ({ page }) => {
+test.describe('Home layout', () => {
+  for (const viewport of HOME_VIEWPORTS) {
+    test(`${viewport.name} (${String(viewport.width)}×${String(viewport.height)}): nothing covers the hero`, async ({
+      page,
+    }) => {
+      // Layout only: the 3D scene is not needed.
+      await page.route('**/SceneRoot-*.js', (route) => route.abort());
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto('/');
-      await sceneReady(page);
-      await scrollThroughOpening(page);
-      const { cx, cy, r } = await sphereOnScreen(page);
-      const { card, controls } = await boxes(page);
-      expect(card).not.toBeNull();
-      expect(controls).toHaveLength(6);
-      if (!card) return;
-      // The identity text stays clear of the sphere.
-      expect(touchesCircle(card, cx, cy, r)).toBe(false);
-      for (const { name, box } of controls) {
-        expect(box, name).not.toBeNull();
-        if (!box) continue;
-        expect(overlaps(box, card), `${name} overlaps the identity card`).toBe(false);
-        expect(touchesCircle(box, cx, cy, r), `${name} overlaps the sphere`).toBe(false);
-        expect(box.left, `${name} is inside the viewport`).toBeGreaterThanOrEqual(0);
-        expect(box.right, `${name} is inside the viewport`).toBeLessThanOrEqual(viewport.width);
-        expect(box.bottom, `${name} is inside the viewport`).toBeLessThanOrEqual(viewport.height);
-        // Comfortably tappable (BLUEPRINT §8).
-        expect(box.bottom - box.top).toBeGreaterThanOrEqual(44);
-      }
-      for (let i = 0; i < controls.length; i += 1) {
-        for (let j = i + 1; j < controls.length; j += 1) {
-          const a = controls[i];
-          const b = controls[j];
-          if (a?.box && b?.box) {
-            expect(overlaps(a.box, b.box), `${a.name} overlaps ${b.name}`).toBe(false);
+      await expect(page.locator('[data-scene-layer]')).toHaveAttribute(
+        'data-render-status',
+        /fallback|unavailable/,
+      );
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      // Let the hint's entrance settle.
+      await page.waitForTimeout(800);
+
+      const clashes = await page.evaluate(() => {
+        const shown = (element: Element) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return (
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            Number(style.opacity) > 0.05 &&
+            rect.width > 0 &&
+            rect.height > 0
+          );
+        };
+        const hero = [
+          ...document.querySelectorAll(
+            '.abyss-identity :is(h1, p, li, a.abyss-button, a.abyss-social-link)',
+          ),
+        ].filter(shown);
+        const controls = [
+          ...document.querySelectorAll('.abyss-hint > span:first-child, .abyss-step-button'),
+        ].filter((element) => {
+          // The hint fades with its parent.
+          const owner = element.closest('.abyss-hint, .abyss-step');
+          return shown(element) && (!owner || shown(owner));
+        });
+        const found: string[] = [];
+        for (const control of controls) {
+          const c = control.getBoundingClientRect();
+          for (const block of hero) {
+            const b = block.getBoundingClientRect();
+            if (c.left < b.right && b.left < c.right && c.top < b.bottom && b.top < c.bottom) {
+              found.push(
+                `${control.textContent.trim()} × ${block.textContent.trim().slice(0, 40)}`,
+              );
+            }
           }
         }
-      }
+        return found;
+      });
+      expect(clashes).toEqual([]);
     });
   }
-});
 
-test('each destination orb carries its own decorative icon', async ({ page }) => {
-  await page.goto('/');
-  for (const name of ['Skills', 'Experience', 'Projects', 'Certifications', 'Contact']) {
-    const control = destinationNav(page).getByRole('link', { name, exact: true });
-    const icon = control.locator('svg.node-icon');
-    await expect(icon).toHaveCount(1);
-    // Decorative: the label names the destination.
-    await expect(icon).toHaveAttribute('aria-hidden', 'true');
-  }
-  // The accessible names stay the plain labels.
-  await expect(destinationNav(page).getByRole('link', { name: 'Skills', exact: true })).toHaveCount(
-    1,
-  );
-});
-
-test.describe('progressive reveal (INTERACTIONS §2)', () => {
-  test('scrolling reveals the network progressively; then all six stay visible', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
+  test('a sideways phone hides the scroll hint', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
     await page.goto('/');
-    await sceneReady(page);
-    await expect(revealed(page)).toHaveCount(0);
-    await expect(page.locator('.scroll-prompt')).toBeVisible();
-
-    const range = await page.evaluate(
-      () => document.documentElement.scrollHeight - window.innerHeight,
-    );
-    expect(range).toBeGreaterThan(0);
-    await page.mouse.wheel(0, range * 0.5);
-    await expect.poll(async () => revealed(page).count()).toBeGreaterThan(0);
-    const partial = await revealed(page).count();
-    expect(partial).toBeLessThan(6);
-
-    await scrollThroughOpening(page);
-    // The navigation view is reached: scrolling no longer applies.
-    await expect(page.locator('.navigation-view')).toHaveAttribute('data-opening-scroll', 'false');
-    await page.mouse.wheel(0, -2000);
-    await expect(revealed(page)).toHaveCount(6);
+    await expect(page.locator('.abyss-hint')).toBeHidden();
   });
 
-  test('focusing a control reveals its node without scrolling', async ({ page }) => {
+  test('a portrait phone shows the scroll hint at Home', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
-    await sceneReady(page);
-    const certifications = destinationNav(page).getByRole('link', { name: 'Certifications' });
-    await certifications.focus();
-    await expect(certifications.locator('xpath=..')).toHaveAttribute('data-revealed', 'true');
-    await expect(revealed(page)).toHaveCount(1);
-  });
-
-  test('a deep link skips the opening: all six are visible on return', async ({ page }) => {
-    await page.goto('/skills');
-    await expect(dialogNamed(page, 'Skills')).toBeVisible();
-    await dialogNamed(page, 'Skills').getByRole('button', { name: 'Close' }).click();
-    await expect(revealed(page)).toHaveCount(6);
-  });
-
-  test('after visiting a destination all six stay visible on every return Home', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    await sceneReady(page);
-    const projects = destinationNav(page).getByRole('link', { name: 'Projects' });
-    await projects.focus();
-    await projects.click();
-    await expect(dialogNamed(page, 'Projects')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(revealed(page)).toHaveCount(6);
-  });
-});
-
-test.describe('camera transitions (INTERACTIONS §5)', () => {
-  test('travels to a destination and back, re-framed at home', async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
-    await sceneReady(page);
-    await scrollThroughOpening(page);
-    await destinationNav(page).getByRole('link', { name: 'Skills' }).click();
-    await expect(dialogNamed(page, 'Skills')).toBeVisible();
-    await expect(layer(page)).toHaveAttribute('data-camera', 'destination', { timeout: 15_000 });
-
-    await page.keyboard.press('Escape');
-    await expect(layer(page)).toHaveAttribute('data-camera', 'home', { timeout: 15_000 });
-    // Focus returns to the control that opened the destination.
-    await expect(destinationNav(page).getByRole('link', { name: 'Skills' })).toBeFocused();
-  });
-
-  test('an interrupted move is redirected, not restarted', async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
-    await sceneReady(page);
-    await scrollThroughOpening(page);
-    await destinationNav(page).getByRole('link', { name: 'Contact' }).click();
-    await expect(layer(page)).toHaveAttribute('data-camera', 'travelling');
-    // Change of mind mid-travel: back to the navigation view.
-    await page.keyboard.press('Escape');
-    await expect(layer(page)).toHaveAttribute('data-camera', 'home', { timeout: 15_000 });
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-  });
-
-  test('the panel opens and takes focus at once; its appearance follows the camera', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    await sceneReady(page);
-    await scrollThroughOpening(page);
-    await destinationNav(page).getByRole('link', { name: 'Experience' }).click();
-    const dialog = dialogNamed(page, 'Experience');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading', { name: 'Experience' })).toBeFocused();
-    await expect
-      .poll(() => dialog.evaluate((element) => Number(getComputedStyle(element).opacity)), {
-        timeout: 5000,
-      })
-      .toBe(1);
-  });
-
-  test('reduced motion: a short fade instead of camera travel', async ({ browser }) => {
-    const context = await browser.newContext({ reducedMotion: 'reduce' });
-    const page = await context.newPage();
-    await page.goto('/');
-    await sceneReady(page);
-    await scrollThroughOpening(page);
-    await destinationNav(page).getByRole('link', { name: 'Skills' }).click();
-    await expect(dialogNamed(page, 'Skills')).toBeVisible();
-    await expect(dialogNamed(page, 'Skills')).toHaveClass(/arrival-fade/);
-    await expect(layer(page)).toHaveAttribute('data-camera', 'destination', { timeout: 10_000 });
-    await context.close();
+    await expect(page.locator('.abyss-hint')).toBeVisible();
+    await expect(page.locator('.abyss-hint')).toHaveAttribute('data-show', 'true');
   });
 });

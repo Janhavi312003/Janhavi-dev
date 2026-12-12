@@ -1,7 +1,10 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
-import type { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { useReducedMotion } from '../state/motion.ts';
+import { renderActions, renderState } from '../state/render.ts';
+import { SPHERE_RADIUS } from '../world/sphere/constants.ts';
+import { dive, focus } from './focus.ts';
 import { journey, journeyActions, poseAt, smoothDamp, travel } from './journey.ts';
 
 /** Seconds to ease most of the way to the target. */
@@ -28,6 +31,35 @@ const ORBIT = {
 };
 
 /**
+ * The dive into the Projects network when a project file opens (owner,
+ * 2026-12-08: "use the environment for 3D cinematic animation", D-048): a
+ * slow push-in toward the chosen project, a slight drift while the file is
+ * open, and the same move back out on close. Off under reduced motion.
+ * PROVISIONAL values.
+ */
+const DIVE = {
+  /** Seconds to ease most of the way in or out. */
+  smooth: 0.65,
+  /** Fraction of the way from the stop's camera to its target. */
+  push: 0.52,
+  /** World units across and up for a project at the frame's edge. */
+  across: 3.4,
+  up: 1.9,
+  /** Drift while the file is open: world units, and seconds per sway. */
+  drift: 0.09,
+  driftPeriod: 14,
+};
+
+const forward = new Vector3();
+const right = new Vector3();
+const upward = new Vector3();
+const offset = new Vector3();
+const lookAt = new Vector3();
+const homeView = new PerspectiveCamera();
+const sphereCentre = new Vector3();
+const WORLD_UP = new Vector3(0, 1, 0);
+
+/**
  * Moves the camera along the journey path (D-024). Input writes a target;
  * every frame the camera eases its progress toward it, so wheel, touch,
  * keys and direct navigation all share one continuous, interruptible move.
@@ -44,6 +76,20 @@ export function JourneyCamera() {
   const reducedMotion = useReducedMotion();
   // Pointer in normalised device coordinates, raw and eased.
   const pointer = useRef({ x: 0, y: 0, easedX: 0, easedY: 0 });
+  // The dive into the Projects network: how far in, and where it heads.
+  const diveRig = useRef({ weight: 0, velocity: 0, x: 0.5, y: 0.5 });
+  // Clock time when the scene first showed: the swing starts there, from the
+  // home view, so the first live frame matches the poster still (D-049).
+  const swingFrom = useRef<number | null>(null);
+
+  // Opening or closing a project file wakes the frame loop.
+  useEffect(
+    () =>
+      focus.subscribe(() => {
+        invalidate();
+      }),
+    [invalidate],
+  );
 
   // The canvas takes no pointer events (the HTML is on top): listen on the window.
   useEffect(() => {
@@ -103,7 +149,11 @@ export function JourneyCamera() {
       const ease = 1 - Math.exp(-dt * 2.5);
       p.easedX += (p.x - p.easedX) * ease;
       p.easedY += (p.y - p.easedY) * ease;
-      const time = frameState.clock.elapsedTime;
+      const clock = frameState.clock.elapsedTime;
+      if (swingFrom.current === null && renderState.getState().sceneReady) {
+        swingFrom.current = clock;
+      }
+      const time = swingFrom.current === null ? 0 : clock - swingFrom.current;
       const yaw =
         weight *
         (Math.sin((time / ORBIT.period) * Math.PI * 2) * ORBIT.swing + p.easedX * ORBIT.pointerYaw);
@@ -121,7 +171,40 @@ export function JourneyCamera() {
         tz - dx * sin + dz * cos,
       );
     }
-    camera.lookAt(...pose.target);
+    // Dive toward the open project, then back out (D-048).
+    const aim = focus.getState();
+    const d = diveRig.current;
+    const goal = aim.project !== null && !reducedMotion ? 1 : 0;
+    const eased = smoothDamp(d.weight, goal, d.velocity, DIVE.smooth, 3, dt);
+    const settle = 1 - Math.exp(-dt * 2.2);
+    d.x += (aim.x - d.x) * settle;
+    d.y += (aim.y - d.y) * settle;
+    const diving =
+      Math.abs(eased.value - goal) > 1e-3 ||
+      Math.abs(eased.velocity) > 1e-3 ||
+      (goal > 0 && (Math.abs(aim.x - d.x) > 1e-3 || Math.abs(aim.y - d.y) > 1e-3));
+    d.weight = diving ? eased.value : goal;
+    d.velocity = diving ? eased.velocity : 0;
+    dive.weight = d.weight;
+    lookAt.set(...pose.target);
+    if (d.weight > 0) {
+      const w = d.weight;
+      forward.subVectors(lookAt, camera.position);
+      const reach = forward.length();
+      forward.normalize();
+      right.crossVectors(forward, WORLD_UP).normalize();
+      upward.crossVectors(right, forward);
+      const sway = Math.sin((frameState.clock.elapsedTime / DIVE.driftPeriod) * Math.PI * 2);
+      offset
+        .copy(right)
+        .multiplyScalar((d.x - 0.5) * DIVE.across + sway * DIVE.drift)
+        .addScaledVector(upward, (0.5 - d.y) * DIVE.up);
+      camera.position
+        .addScaledVector(forward, reach * DIVE.push * w)
+        .addScaledVector(offset, w * 0.7);
+      lookAt.addScaledVector(offset, w);
+    }
+    camera.lookAt(lookAt);
     // Shift the frame sideways so the sphere sits beside the text, without
     // turning the camera away from it.
     camera.setViewOffset(
@@ -133,8 +216,29 @@ export function JourneyCamera() {
       size.height,
     );
 
+    // At rest at Home, publish the sphere's circle on screen (CSS px) for
+    // layout checks and tests, from the home view without the slow swing.
+    if (current.progress === 0 && !moving) {
+      homeView.copy(camera);
+      homeView.position.set(...pose.position);
+      homeView.lookAt(...pose.target);
+      homeView.updateMatrixWorld();
+      homeView.updateProjectionMatrix();
+      sphereCentre.set(0, 0, 0).project(homeView);
+      const reach = homeView.position.length();
+      const radius =
+        ((size.height / 2) * (SPHERE_RADIUS / Math.sqrt(reach * reach - SPHERE_RADIUS ** 2))) /
+        Math.tan((homeView.fov * Math.PI) / 360);
+      renderActions.sphereScreen(
+        [((sphereCentre.x + 1) / 2) * size.width, ((1 - sphereCentre.y) / 2) * size.height, radius]
+          .map((value) => value.toFixed(1))
+          .join(','),
+      );
+    }
+
     journeyActions.frame(current.progress, moving);
-    if (moving) invalidate();
+    // While a file is open the drift keeps the camera alive.
+    if (moving || diving || d.weight > 0) invalidate();
   });
 
   return null;
